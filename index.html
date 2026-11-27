@@ -87,6 +87,12 @@ input[type=text],input:not([type]),textarea,select{border:1px solid var(--line);
 .line.latest{background:var(--accent-soft)}
 .line.interim{color:var(--muted);font-style:italic;grid-template-columns:44px minmax(0,1fr)}
 .line .who{font-weight:600;font-size:.76rem;color:var(--muted);display:block}
+.pauseBtn{font-weight:600;padding:6px 16px;border-color:var(--accent);color:var(--accent)}
+.pauseBtn.paused{background:var(--signal);color:#fff;border-color:var(--signal)}
+.lineBtns{display:flex;gap:4px;align-items:flex-start}
+.line.removed{color:var(--muted);font-style:italic}
+.pin.rm{padding:2px 7px}
+.pin.rm:hover{border-color:var(--bad);color:var(--bad)}
 .pin{border:1px solid var(--line);background:var(--surface);border-radius:6px;font-size:.72rem;padding:2px 8px;opacity:.55}
 .line:hover .pin,.pin:focus-visible{opacity:1}
 @media (hover:none){.pin{opacity:1}}
@@ -216,6 +222,7 @@ textarea{width:100%;min-height:58px;resize:vertical}
       <h1>Seminar Companion</h1>
       <span class="note" id="tTitle"></span>
       <span class="live" id="tStatusWrap"><span class="dot"></span><span id="tStatus">Ready</span></span>
+      <button class="btn pauseBtn" id="pauseBtn" hidden>Pause captions</button>
     </div>
     <span id="sync">Connecting…</span>
   </header>

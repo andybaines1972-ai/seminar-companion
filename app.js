@@ -191,7 +191,7 @@ async function send(){
   // send the last 200 lines with their starting index, so learners can stitch together the full transcript
   // T.offset = how many earlier lines were dropped (only after a tutor refresh)
   const keepFrom = Math.max(0, T.lines.length - 200), base = (T.offset || 0) + keepFrom;
-  const state = { title: T.title, status: T.status, feed: T.feedId, base, lines: T.lines.slice(keepFrom), summary: T.summary, terms: T.terms, room: T.room, check: T.check };
+  const state = { title: T.title, status: T.status, feed: T.feedId, base, lines: T.lines.slice(keepFrom).map(l => l[3] ? [l[0], l[1], "", 1] : l), summary: T.summary, terms: T.terms, room: T.room, check: T.check };
   const { error } = await sb.rpc("tutor_set_state", { p_session: T.id, p_secret: T.secret, p_state: state });
   $("sync").textContent = error ? "Not synced: " + error.message : "Synced with learners";
   $("sync").classList.toggle("bad", !!error);
@@ -268,6 +268,10 @@ function startMic(){
 }
 
 $("micBtn").onclick = () => { if (T.micOn) stopFeed(false); else startMic(); };
+$("pauseBtn").onclick = () => {
+  if (T.micOn){ stopFeed(false); toast("Captions paused. Learners see \"Captions paused\" until you resume."); }
+  else { startMic(); toast("Captions back on"); }
+};
 $("exampleBtn").onclick = () => {
   if (T.src === "example" && SRC){ if (T.timer) stopFeed(false); else playFeed(); return; }
   useSource(window.SAMPLE, "example");
@@ -339,8 +343,11 @@ function ownCheckForm(){
 /* ---- render (tutor) ---- */
 function renderTutor(){
   const live = T.status === "live";
-  $("tStatus").textContent = { ready: "Ready", live: "Live", paused: "Paused", ended: "Ended" }[T.status];
+  $("tStatus").textContent = { ready: "Ready", live: "Live", paused: T.src === "mic" ? "Captions paused" : "Paused", ended: "Ended" }[T.status];
   $("tStatusWrap").classList.toggle("playing", live);
+  $("pauseBtn").hidden = T.src !== "mic" || T.status === "ended";
+  $("pauseBtn").textContent = T.micOn ? "Pause captions" : "Resume captions";
+  $("pauseBtn").classList.toggle("paused", !T.micOn);
   $("micBtn").textContent = T.micOn ? "Stop microphone" : "Use my microphone";
   $("micBtn").classList.toggle("primary", !T.micOn);
   $("exampleBtn").textContent = T.src === "example" && SRC ? (T.timer ? "Pause example" : (T.i >= SRC.lines.length ? "Replay example" : "Resume example")) : "Play Week 8 example";
@@ -366,14 +373,27 @@ function renderTutor(){
 function renderTranscript(){
   const tr = $("transcript");
   const nearBottom = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80;
-  tr.innerHTML = (T.lines.length ? T.lines.map((l,k) => `<div class="line ${k === T.lines.length-1 ? "latest" : ""}">
+  tr.innerHTML = (T.lines.length ? T.lines.map((l,k) => l[3]
+    ? `<div class="line removed"><span class="mono">${esc((l[0]||"").slice(-5))}</span>
+      <div>Removed from learners' screens: “${esc(l[2].length > 60 ? l[2].slice(0,57) + "…" : l[2])}”</div>
+      <span class="lineBtns"><button class="pin" data-restore="${k}" title="Show this line to learners again">Undo</button></span></div>`
+    : `<div class="line ${k === T.lines.length-1 ? "latest" : ""}">
       <span class="mono">${esc((l[0]||"").slice(-5))}</span>
       <div>${l[1] ? `<span class="who">${esc(l[1])}</span>` : ""}${highlight(l[2], T.terms)}</div>
-      <button class="pin" data-pin="${k}" title="Add this line to the summary">Pin</button></div>`).join("")
+      <span class="lineBtns"><button class="pin" data-pin="${k}" title="Add this line to the summary">Pin</button><button class="pin rm" data-rm="${k}" title="Remove this line from learners' screens" aria-label="Remove this line from learners' screens">×</button></span></div>`).join("")
     : `<div class="empty">Start your microphone, play the Week 8 example, or load a Teams transcript. What's said appears here and on learners' screens.</div>`)
     + (T.interim ? `<div class="line interim"><span class="mono">…</span><div>${esc(T.interim)}</div></div>` : "");
   tr.querySelectorAll("[data-pin]").forEach(b => b.onclick = () => {
     const l = T.lines[+b.dataset.pin]; T.summary.push(l[2]); T.sumJump = true; renderTutor(); push(); toast("Pinned to the summary");
+  });
+  // remove keeps the text on the tutor's side (for Undo) but sends learners an empty, flagged line
+  tr.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
+    const k = +b.dataset.rm; T.lines[k] = [T.lines[k][0], T.lines[k][1], T.lines[k][2], 1];
+    renderTranscript(); push(); toast("Removed from learners' screens");
+  });
+  tr.querySelectorAll("[data-restore]").forEach(b => b.onclick = () => {
+    const k = +b.dataset.restore; T.lines[k] = T.lines[k].slice(0,3);
+    renderTranscript(); push(); toast("Line restored for learners");
   });
   if (nearBottom) tr.scrollTop = tr.scrollHeight;
 }
@@ -488,7 +508,7 @@ function mergeLines(){
 let lastDrawn = -1;
 function renderLearnerTranscript(){
   const box = $("lTranscript"), S = L.S;
-  const lines = L.hist.map((l,i) => [l,i]).filter(x => x[0]);
+  const lines = L.hist.map((l,i) => [l,i]).filter(x => x[0] && !x[0][3]);   // [3] = removed by the tutor
   if (!lines.length){ box.innerHTML = `<div class="empty">Waiting for the tutor to start. Everything said appears here.</div>`; lastDrawn = -1; return; }
   const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const lastIdx = lines[lines.length-1][1];
@@ -506,7 +526,7 @@ $("lTranscript").addEventListener("scroll", () => {
 $("jumpLatest").onclick = () => { const box = $("lTranscript"); box.scrollTop = box.scrollHeight; $("jumpLatest").hidden = true; };
 function renderLearner(){
   const S = L.S;
-  $("lStatus").textContent = { ready: "Waiting to start", live: "Live", paused: "Paused", ended: "Session ended" }[S.status] || "Waiting to start";
+  $("lStatus").textContent = { ready: "Waiting to start", live: "Live", paused: "Captions paused", ended: "Session ended" }[S.status] || "Waiting to start";
   $("lStatusWrap").classList.toggle("playing", S.status === "live");
   renderLearnerTranscript();
   $("roomBox").innerHTML = S.room ? `<div class="room"><strong>Question to the room</strong><span>${esc(S.room.text)}</span><span class="note">${S.room.n} ${S.room.n === 1 ? "person" : "people"} asked about ${esc(S.room.cluster)}</span></div>` : "";

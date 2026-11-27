@@ -145,7 +145,7 @@ let T = null, SRC = null;
 
 function startTutor(s){
   T = { ...s, src: null, lines: [], i: 0, timer: null, summary: [], terms: {}, room: null, check: null, lastSeq: 0,
-        status: "ready", questions: [], answers: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now() };
+        status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now() };
   show("tutorView");
   $("tTitle").textContent = T.title;
   $("codeBig").textContent = T.code;
@@ -459,8 +459,53 @@ function renderTutorCheck(){
         <span class="note">${n ? pc + "% correct · " : ""}${n} ${n === 1 ? "answer" : "answers"}${n && pc < 60 ? ' · <b class="warn">worth revisiting</b>' : ""}</span></div>`;
     }).join("")}</div>
     <div class="actions"><button class="btn" id="closeCheck">Close check</button></div>`;
-  $("closeCheck").onclick = () => { T.check = null; T.answers = []; renderTutor(); push(); };
+  $("closeCheck").onclick = () => {
+    T.checkLog.push({ items: c.items, tally: computeTally(c, T.answers) });   // kept for the session notes
+    T.check = null; T.answers = []; renderTutor(); push();
+  };
 }
+
+/* ---- session notes (one file the tutor can keep or share) ---- */
+function computeTally(c, answers){
+  const tally = c.items.map(it => it.o.map(() => 0)), seen = new Set();
+  answers.forEach(a => { const k = a.learner + ":" + a.q_index; if (seen.has(k) || !tally[a.q_index]) return; seen.add(k); tally[a.q_index][a.option]++; });
+  return tally;
+}
+function sessionNotesHtml(){
+  const when = new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
+  const lines = T.lines.filter(l => !l[3]);
+  const checks = [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])];
+  const groupsAll = groups().sort((a,b) => b.items.length - a.items.length);
+  const termKeys = Object.keys(T.terms);
+  const sec = (h, body) => `<h2>${h}</h2>${body}`;
+  const statusWord = { waiting: "Not yet answered", room: "Put to the room", answered: "Answered" };
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(T.title)}: session notes</title>
+<style>body{font-family:Calibri,Arial,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:#14232b;line-height:1.5}
+h1{font-size:1.6em;margin:0 0 4px}h2{font-size:1.2em;margin:28px 0 8px;border-bottom:1px solid #cdd7db;padding-bottom:4px;color:#0f6e73}
+.meta{color:#56676f}table{border-collapse:collapse;width:100%;margin:6px 0 14px}td,th{border:1px solid #cdd7db;padding:4px 8px;text-align:left;vertical-align:top}
+th{background:#eef2f3}.right{font-weight:bold;color:#2f7d3b}.t{color:#56676f;font-family:Consolas,monospace;white-space:nowrap}</style></head><body>
+<h1>${esc(T.title)}</h1>
+<p class="meta">Session notes from Seminar Companion · ${esc(when)} · code ${esc(T.code)}</p>
+${sec("What we covered", T.summary.length ? `<ol>${T.summary.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : "<p>No points were pinned.</p>")}
+${termKeys.length ? sec("Key terms", `<ul>${termKeys.map(t => `<li><b>${esc(t)}</b>${T.terms[t] ? ": " + esc(T.terms[t]) : ""}</li>`).join("")}</ul>`) : ""}
+${sec("Learners' questions", groupsAll.length ? `<table><tr><th>Question</th><th>Asked</th><th>Outcome</th></tr>${groupsAll.map(g => `<tr><td>${esc(g.items[0].text)}${g.items.length > 1 ? `<br><small>Also: ${g.items.slice(1).map(x => "“" + esc(x.text) + "”").join("; ")}</small>` : ""}</td><td>${g.items.length}×</td><td>${statusWord[g.status] || ""}</td></tr>`).join("")}</table>` : "<p>No questions were asked.</p>")}
+${sec("Quick checks", checks.length ? checks.map(c => c.items.map((it,qi) => {
+    const n = c.tally[qi].reduce((a,b) => a+b, 0);
+    return `<p><b>${esc(it.q)}</b> (${n} ${n === 1 ? "answer" : "answers"}${n ? ", " + Math.round(100 * c.tally[qi][it.a] / n) + "% correct" : ""})</p><table>${it.o.map((o,oi) => `<tr><td class="${oi === it.a ? "right" : ""}">${esc(o)}${oi === it.a ? " ✓" : ""}</td><td>${c.tally[qi][oi]}</td></tr>`).join("")}</table>`; }).join("")).join("")
+    : "<p>No quick checks were released.</p>")}
+${sec("Transcript", lines.length ? `${T.offset ? `<p class="meta">The first ${T.offset} lines were before the tutor page was last refreshed and aren't included.</p>` : ""}<table>${lines.map(l => `<tr><td class="t">${esc(l[0] || "")}</td><td>${esc(l[2])}</td></tr>`).join("")}</table>` : "<p>Nothing was captured.</p>")}
+</body></html>`;
+}
+$("notesBtn").onclick = () => {
+  const blob = new Blob([sessionNotesHtml()], { type: "text/html" });
+  const a = document.createElement("a");
+  const safe = T.title.replace(/[^\w\- ]+/g, "").trim().slice(0,60) || "Session";
+  a.href = URL.createObjectURL(blob);
+  a.download = `${safe} - session notes ${new Date().toISOString().slice(0,10)}.html`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast("Session notes downloaded. Open the file in Word or a browser.");
+};
 
 /* =========================================================
    LEARNER

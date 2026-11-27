@@ -145,7 +145,7 @@ let T = null, SRC = null;
 
 function startTutor(s){
   T = { ...s, src: null, lines: [], i: 0, timer: null, summary: [], terms: {}, room: null, check: null, lastSeq: 0,
-        status: "ready", questions: [], answers: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false };
+        status: "ready", questions: [], answers: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now() };
   show("tutorView");
   $("tTitle").textContent = T.title;
   $("codeBig").textContent = T.code;
@@ -167,6 +167,8 @@ function startTutor(s){
   sb.from("sessions").select("state").eq("id", T.id).maybeSingle().then(({ data }) => {
     const st = data && data.state;
     if (st && st.lines){
+      if (st.feed) T.feedId = st.feed;
+      T.offset = st.base || 0;
       Object.assign(T, { lines: st.lines || [], summary: st.summary || [], terms: st.terms || {}, room: st.room || null,
                          check: st.check || null, status: st.status === "live" ? "paused" : (st.status || "ready") });
       T.lastSeq = T.check ? T.check.seq : 0;
@@ -186,7 +188,10 @@ function push(){
   pushTimer = setTimeout(() => { pushTimer = null; if (pushAgain){ pushAgain = false; push(); } }, 700);
 }
 async function send(){
-  const state = { title: T.title, status: T.status, lines: T.lines.slice(-120), summary: T.summary, terms: T.terms, room: T.room, check: T.check };
+  // send the last 200 lines with their starting index, so learners can stitch together the full transcript
+  // T.offset = how many earlier lines were dropped (only after a tutor refresh)
+  const keepFrom = Math.max(0, T.lines.length - 200), base = (T.offset || 0) + keepFrom;
+  const state = { title: T.title, status: T.status, feed: T.feedId, base, lines: T.lines.slice(keepFrom), summary: T.summary, terms: T.terms, room: T.room, check: T.check };
   const { error } = await sb.rpc("tutor_set_state", { p_session: T.id, p_secret: T.secret, p_state: state });
   $("sync").textContent = error ? "Not synced: " + error.message : "Synced with learners";
   $("sync").classList.toggle("bad", !!error);
@@ -200,7 +205,7 @@ function addLine(line, srcTerms){
 }
 function useSource(src, kind){
   stopFeed(false);
-  SRC = src; T.src = kind; T.i = 0;
+  SRC = src; T.src = kind; T.i = 0; T.feedId = Date.now(); T.offset = 0;
   T.lines = []; T.summary = []; T.terms = {}; T.room = null; T.check = null; T.answers = [];
   playFeed();
 }
@@ -456,7 +461,8 @@ async function joinSession(raw){
   $("joinBtn").disabled = false;
   if (error) return landingMsg("joinMsg", "Couldn't look up that code: " + error.message);
   if (!data) return landingMsg("joinMsg", "There's no live session with code " + code + ". Check the code your tutor shared. Sessions close after a day.");
-  L = { id: data.id, code, title: data.title, S: data.state || {}, mine: {}, replies: [], lid: learnerId() };
+  L = { id: data.id, code, title: data.title, S: data.state || {}, mine: {}, replies: [], lid: learnerId(), hist: [], feed: null };
+  mergeLines();
   history.replaceState(null, "", "?join=" + code);
   show("learnerView");
   $("lTitle").textContent = L.title;
@@ -464,6 +470,7 @@ async function joinSession(raw){
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sessions", filter: "id=eq." + L.id }, p => {
       const prevSeq = L.S.check && L.S.check.seq;
       L.S = p.new.state || {};
+      mergeLines();
       renderLearner();
       if (L.S.check && L.S.check.seq !== prevSeq) $("sScroll").scrollTop = 0;
     })
@@ -471,13 +478,39 @@ async function joinSession(raw){
   joinPresence(code, L.lid, "learner");
   renderLearner();
 }
+/* keep every line seen since joining; the tutor sends the latest 200 with their position */
+function mergeLines(){
+  const S = L.S;
+  if (S.feed !== L.feed){ L.feed = S.feed; L.hist = []; }
+  const b = S.base || 0;
+  (S.lines || []).forEach((l,k) => { L.hist[b + k] = l; });
+}
+let lastDrawn = -1;
+function renderLearnerTranscript(){
+  const box = $("lTranscript"), S = L.S;
+  const lines = L.hist.map((l,i) => [l,i]).filter(x => x[0]);
+  if (!lines.length){ box.innerHTML = `<div class="empty">Waiting for the tutor to start. Everything said appears here.</div>`; lastDrawn = -1; return; }
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const lastIdx = lines[lines.length-1][1];
+  const gap = lines[0][1] > 0 ? `<div class="note gapNote">Earlier lines were before you joined.</div>` : "";
+  box.innerHTML = gap + lines.map(([l,i]) => `<div class="line ${i === lastIdx ? "latest" : ""}"><span class="mono">${esc((l[0]||"").slice(-5))}</span><div>${highlight(l[2], S.terms)}</div></div>`).join("");
+  const first = lastDrawn === -1;
+  if (near || first) { box.scrollTop = box.scrollHeight; $("jumpLatest").hidden = true; }
+  else if (lastIdx !== lastDrawn) $("jumpLatest").hidden = false;   // reader is scrolled back and something new arrived
+  lastDrawn = lastIdx;
+}
+$("lTranscript").addEventListener("scroll", () => {
+  const box = $("lTranscript");
+  if (box.scrollHeight - box.scrollTop - box.clientHeight < 60) $("jumpLatest").hidden = true;
+});
+$("jumpLatest").onclick = () => { const box = $("lTranscript"); box.scrollTop = box.scrollHeight; $("jumpLatest").hidden = true; };
 function renderLearner(){
-  const S = L.S, lines = S.lines || [];
+  const S = L.S;
   $("lStatus").textContent = { ready: "Waiting to start", live: "Live", paused: "Paused", ended: "Session ended" }[S.status] || "Waiting to start";
   $("lStatusWrap").classList.toggle("playing", S.status === "live");
-  const last = lines[lines.length-1];
-  $("justSaid").innerHTML = last ? `<span class="mono">${esc(last[0])}</span>${highlight(last[2], S.terms)}` : `<span class="note">Waiting for the tutor to start.</span>`;
+  renderLearnerTranscript();
   $("roomBox").innerHTML = S.room ? `<div class="room"><strong>Question to the room</strong><span>${esc(S.room.text)}</span><span class="note">${S.room.n} ${S.room.n === 1 ? "person" : "people"} asked about ${esc(S.room.cluster)}</span></div>` : "";
+  $("roomBox").hidden = !S.room;
   const sum = S.summary || [];
   $("sSummary").innerHTML = sum.length ? sum.map(s => `<li>${esc(s)}</li>`).join("") : `<li class="note bare">Nothing yet.</li>`;
   $("replies").innerHTML = L.replies.map(r => `<div class="reply"><b>${esc(r.ask)}</b><span>${esc(r.text)}</span>${r.quote ? `<q>${esc(r.quote)}</q>` : ""}</div>`).join("");

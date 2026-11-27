@@ -385,7 +385,7 @@ function renderQueue(){
   $("qCount").textContent = waiting.length + " waiting";
   const q = $("queue");
   q.innerHTML = (waiting.length || handled.length) ? [...waiting, ...handled].map((g,k) => `
-    <div class="q ${g.status === "waiting" && k === 0 ? "top" : ""} ${g.status !== "waiting" ? "done" : ""}">
+    <div class="q ${g.status === "waiting" && k === 0 ? "lead" : ""} ${g.status !== "waiting" ? "done" : ""}">
       <header><span class="chip">${esc(g.cluster)}</span><span class="count">${g.items.length}× asked</span></header>
       <p>${esc(g.items[0].text)}</p>
       ${g.items.length > 1 ? `<span class="from">Also: ${g.items.slice(1).map(x => "“" + esc(x.text) + "”").join(" · ")}</span>` : ""}

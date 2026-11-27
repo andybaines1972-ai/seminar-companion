@@ -27,14 +27,15 @@
   --good:#6cc27a; --bad:#e87a7a; color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5;
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 40px}
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px;height:100%;display:flex;flex-direction:column}
+html{height:100%}
 h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
 h1{font-size:1.35rem;font-weight:700;letter-spacing:-.01em}
 h2{font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wrap{max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.wrap{max-width:1440px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
 
 /* header */
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
@@ -65,7 +66,7 @@ button{cursor:pointer}
 .mono{font-family:var(--f-mono);font-size:.78rem;font-variant-numeric:tabular-nums}
 
 /* main layout */
-.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr);gap:14px;align-items:stretch;flex:1;min-height:560px}
 .stage.only-tutor{grid-template-columns:minmax(0,1fr)}
 .stage.only-student{grid-template-columns:minmax(0,440px);justify-content:center}
 .stage.only-tutor .student,.stage.only-student .tutor{display:none}
@@ -74,13 +75,27 @@ button{cursor:pointer}
 .paneLabel h3{font-size:.95rem;font-weight:600}
 .paneLabel span{font-size:.75rem;color:var(--muted)}
 
-.tutor{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto auto;gap:14px;min-width:0}
-@media (max-width:760px){.tutor{grid-template-columns:minmax(0,1fr)}}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.tutor{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:minmax(150px,1fr) minmax(150px,1fr) auto;gap:14px;min-width:0;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px}
 .panel.feed{grid-row:span 2}
+.scrollArea{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+#checkTutor{overflow-y:auto;max-height:min(220px,24vh);padding-right:4px}
+.about{flex:none;font-size:.8rem;color:var(--muted)}
+.about summary{cursor:pointer;width:max-content;max-width:100%}
+.about .foot{margin-top:8px}
+/* narrow screens: page scrolls, each panel keeps its own fixed height */
+@media (max-width:1060px){
+  html,body{height:auto}
+  .stage,.wrap{flex:none}
+  .tutor{grid-template-rows:auto}
+  .panel{max-height:420px}
+  .panel.feed{height:420px}
+  .student{height:640px}
+}
+@media (max-width:760px){.tutor{grid-template-columns:minmax(0,1fr)}.panel.feed{grid-row:auto}}
 
 /* transcript */
-.transcript{display:flex;flex-direction:column;gap:8px;max-height:560px;overflow-y:auto;padding-right:4px}
+.transcript{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;padding-right:4px}
 .line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:6px 8px;border-radius:6px}
 .line .mono{color:var(--muted);padding-top:2px}
 .line.latest{background:var(--accent-soft)}
@@ -97,7 +112,7 @@ mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--s
 .chip{font-size:.75rem;padding:3px 8px;border-radius:999px;background:var(--sunk);border:1px solid var(--line)}
 
 /* question queue */
-.queue{display:flex;flex-direction:column;gap:8px}
+.queue{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto;padding-right:4px}
 .q{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
 .q.top{border-color:var(--signal)}
 .q header{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -117,14 +132,16 @@ mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--s
 .bar .mono{text-align:right}
 
 /* learner panel */
-.student{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0;position:sticky;top:12px}
+.student{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0}
+.pinTop{padding:14px 14px 10px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);flex:none}
+.pinBottom{padding:12px 14px 14px;border-top:1px solid var(--line);flex:none;background:var(--surface)}
 .student .head{background:var(--accent);color:var(--accent-ink);padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .student .head h3{font-size:.95rem}
 .student .head span{font-size:.75rem;opacity:.85}
-.student .body{padding:14px;display:flex;flex-direction:column;gap:14px;max-height:760px;overflow-y:auto}
-.justsaid{background:var(--sunk);border-radius:8px;padding:10px;font-size:.88rem}
+.student .body{padding:14px;display:flex;flex-direction:column;gap:14px;flex:1;min-height:140px;overflow-y:auto}
+.justsaid{background:var(--sunk);border-radius:8px;padding:10px;font-size:.88rem;max-height:7.5em;overflow-y:auto}
 .justsaid .mono{color:var(--muted);display:block;margin-bottom:2px}
-.room{border:1px solid var(--signal);background:var(--signal-soft);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.room{max-height:7em;overflow-y:auto;border:1px solid var(--signal);background:var(--signal-soft);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .room strong{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--signal)}
 .ask{display:flex;flex-direction:column;gap:8px}
 .ask textarea{width:100%;min-height:64px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg)}
@@ -180,9 +197,11 @@ mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--s
       </div>
       <div class="panel">
         <div class="paneLabel"><h3>What we've covered</h3><span id="sumCount">0 points</span></div>
-        <ol class="summary" id="summary"></ol>
-        <h2>Key terms so far</h2>
-        <div class="terms" id="terms"></div>
+        <div class="scrollArea" id="sumScroll">
+          <ol class="summary" id="summary"></ol>
+          <h2>Key terms so far</h2>
+          <div class="terms" id="terms"></div>
+        </div>
       </div>
       <div class="panel">
         <div class="paneLabel"><h3>Question queue</h3><span id="qCount">0 waiting</span></div>
@@ -196,20 +215,24 @@ mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--s
 
     <aside class="student" aria-label="Learner panel">
       <div class="head"><h3>Session panel</h3><span>Learner view · Teams tab</span></div>
-      <div class="body">
+      <div class="pinTop">
         <div id="roomBox"></div>
         <div>
           <h2 style="margin-bottom:6px">Just said</h2>
           <div class="justsaid" id="justSaid"><span class="note">Waiting for the tutor to start.</span></div>
         </div>
+      </div>
+      <div class="body" id="sScroll">
+        <div id="sCheck"></div>
+        <div id="replies" style="display:flex;flex-direction:column;gap:8px"></div>
         <div>
           <h2 style="margin-bottom:6px">So far</h2>
           <ol class="summary" id="sSummary"></ol>
         </div>
-        <div id="sCheck"></div>
+      </div>
+      <div class="pinBottom">
         <div class="ask">
-          <h2>Ask or clarify</h2>
-          <textarea id="askText" placeholder="e.g. What does distributed learning mean?"></textarea>
+          <textarea id="askText" placeholder="Ask or clarify, e.g. What does distributed learning mean?" aria-label="Ask or clarify"></textarea>
           <div class="row">
             <label><input type="checkbox" id="anon" checked> Ask anonymously</label>
             <div style="display:flex;gap:6px">
@@ -217,17 +240,16 @@ mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--s
               <button class="btn primary" id="askBtn">Send to tutor</button>
             </div>
           </div>
-          <div id="replies" style="display:flex;flex-direction:column;gap:8px"></div>
         </div>
       </div>
     </aside>
   </main>
 
-  <footer class="foot">
+  <details class="about"><summary>About this prototype</summary><div class="foot">
     <div><b>What's simulated here.</b> The example session (written from the Week 8 MA slides), the other learners' questions and their quiz answers are made up for the demo. Summaries, clarifications and quick checks are pre-written for the sample and built with simple text rules for a loaded transcript.</div>
     <div><b>In the live version.</b> Speech-to-text runs on the tutor's mic (Whisper). A language model (local or a UK-hosted service) writes the summaries, explanations and checks. The tutor releases everything that reaches the learners.</div>
     <div><b>Your own transcript.</b> In Teams, open the meeting chat → Recap → Transcript → Download as .vtt, then load it with the button above.</div>
-  </footer>
+  </div></details>
 </div>
 
 <script>
@@ -399,7 +421,7 @@ function tick(){
   if (state.i >= SRC.lines.length){ stop(); $("liveTxt").textContent="Session ended"; return; }
   const i = state.i, line = SRC.lines[i];
   Object.keys(SRC.terms).forEach(t => { if (line[2].toLowerCase().includes(t)) state.terms.add(t); });
-  if (SRC.checkpoints[i]){ state.summary.push(SRC.checkpoints[i]); state.newSum = state.summary.length-1; }
+  if (SRC.checkpoints[i]){ state.summary.push(SRC.checkpoints[i]); state.newSum = state.summary.length-1; state.sumJump = true; }
   SRC.incoming.filter(q=>q.at===i).forEach(q=>addQuestion(q.text, q.who, q.cluster));
   state.i++;
   render();
@@ -456,13 +478,13 @@ $("clarifyBtn").onclick = () => {
   const t = $("askText").value.trim(); if(!t) return;
   const r = clarify(t);
   if (r.sent) addQuestion(t, $("anon").checked ? "Anonymous" : "You");
-  state.replies.unshift({ask:t, ...r}); $("askText").value=""; render();
+  state.replies.unshift({ask:t, ...r}); $("askText").value=""; render(); $("replies").scrollIntoView({block:"nearest"});
 };
 $("askBtn").onclick = () => {
   const t = $("askText").value.trim(); if(!t) return;
   addQuestion(t, $("anon").checked ? "Anonymous" : "You");
   state.replies.unshift({ask:t, text:"Sent to the tutor. Similar questions are grouped, so the most-asked ones get picked up first.", quote:null});
-  $("askText").value=""; render();
+  $("askText").value=""; render(); $("replies").scrollIntoView({block:"nearest"});
 };
 
 /* ---------- Quick check ---------- */
@@ -486,6 +508,7 @@ function releaseCheck(){
     }
   });
   render();
+  $("sScroll").scrollTop = 0;
 }
 function answer(qi, oi){
   const c = state.check; if(!c || c.mine[qi]!==undefined) return;
@@ -552,6 +575,8 @@ function render(){
   $("sSummary").innerHTML = sumHTML || `<li class="note" style="list-style:none;margin-left:-18px">Nothing yet.</li>`;
   $("sumCount").textContent = state.summary.length + (state.summary.length===1?" point":" points");
   $("terms").innerHTML = [...state.terms].map(t=>`<span class="chip">${esc(t)}</span>`).join("") || `<span class="note">None yet.</span>`;
+  if (state.sumJump){ state.sumJump=false; const ss=$("sumScroll"); ss.scrollTop = ss.scrollHeight;
+    const li=$("sSummary").lastElementChild; if (li && !state.check) li.scrollIntoView({block:"nearest"}); }
 
   // queue
   const waiting = state.queue.filter(g=>g.status==="waiting").sort((a,b)=>b.items.length-a.items.length);

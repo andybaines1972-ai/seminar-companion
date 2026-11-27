@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Seminar Companion: live echo, summary, clarify, question queue and quick checks for hybrid sessions.">
+<style>body{margin:0}[hidden]{display:none!important}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
+<title>Seminar Companion</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: control bar on top; tutor console (3 panes) and learner panel side by side, stacking on narrow screens */
+:root{
+  --bg:#eef2f3; --surface:#ffffff; --sunk:#e3e9eb; --ink:#14232b; --muted:#56676f; --line:#cdd7db;
+  --accent:#0f6e73; --accent-ink:#ffffff; --accent-soft:#d5ecec; --signal:#c27b10; --signal-soft:#f8ead2;
+  --good:#2f7d3b; --bad:#b23a3a;
+  --f-display:"Sora",system-ui,sans-serif; --f-body:"Inter",system-ui,sans-serif; --f-mono:"JetBrains Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f171b; --surface:#16232a; --sunk:#1d2d35; --ink:#e4ecef; --muted:#93a6ae; --line:#2b3f48;
+  --accent:#4fb8b9; --accent-ink:#06191b; --accent-soft:#18393c; --signal:#e6a644; --signal-soft:#3a2d16;
+  --good:#6cc27a; --bad:#e87a7a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f171b; --surface:#16232a; --sunk:#1d2d35; --ink:#e4ecef; --muted:#93a6ae; --line:#2b3f48;
+  --accent:#4fb8b9; --accent-ink:#06191b; --accent-soft:#18393c; --signal:#e6a644; --signal-soft:#3a2d16;
+  --good:#6cc27a; --bad:#e87a7a; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 40px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
+h1{font-size:1.35rem;font-weight:700;letter-spacing:-.01em}
+h2{font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1440px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+
+/* header */
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+.brand{display:flex;flex-direction:column;gap:2px;min-width:0}
+.brand p{margin:0;color:var(--muted);font-size:.85rem}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--signal-soft);color:var(--signal);letter-spacing:.03em}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;background:var(--sunk);border-radius:8px;padding:3px}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:6px;font-weight:500;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.btn{border:1px solid var(--line);background:var(--surface);padding:7px 12px;border-radius:8px;font-weight:500}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.signal{background:var(--signal);color:#fff;border-color:var(--signal)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.file{position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+
+/* status strip */
+.status{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:.82rem;color:var(--muted)}
+.live{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.playing .dot{background:var(--bad);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.playing .dot{animation:none}}
+.progress{flex:1 1 160px;height:6px;background:var(--sunk);border-radius:3px;overflow:hidden;min-width:120px}
+.progress i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+.mono{font-family:var(--f-mono);font-size:.78rem;font-variant-numeric:tabular-nums}
+
+/* main layout */
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+.stage.only-tutor{grid-template-columns:minmax(0,1fr)}
+.stage.only-student{grid-template-columns:minmax(0,440px);justify-content:center}
+.stage.only-tutor .student,.stage.only-student .tutor{display:none}
+@media (max-width:1060px){.stage{grid-template-columns:minmax(0,1fr)}.stage.only-student{grid-template-columns:minmax(0,1fr)}}
+.paneLabel{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+.paneLabel h3{font-size:.95rem;font-weight:600}
+.paneLabel span{font-size:.75rem;color:var(--muted)}
+
+.tutor{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto auto;gap:14px;min-width:0}
+@media (max-width:760px){.tutor{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.panel.feed{grid-row:span 2}
+
+/* transcript */
+.transcript{display:flex;flex-direction:column;gap:8px;max-height:560px;overflow-y:auto;padding-right:4px}
+.line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:6px 8px;border-radius:6px}
+.line .mono{color:var(--muted);padding-top:2px}
+.line.latest{background:var(--accent-soft)}
+.line .who{font-weight:600;font-size:.78rem;color:var(--muted);display:block}
+mark{background:var(--signal-soft);color:inherit;border-bottom:1px solid var(--signal);padding:0 1px;border-radius:2px}
+.empty{color:var(--muted);font-size:.88rem;padding:18px 8px;text-align:center}
+
+/* summary */
+.summary{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.summary li::marker{color:var(--accent)}
+.summary li.new{animation:fadeIn .6s}
+@keyframes fadeIn{from{background:var(--accent-soft)}to{background:transparent}}
+.terms{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:.75rem;padding:3px 8px;border-radius:999px;background:var(--sunk);border:1px solid var(--line)}
+
+/* question queue */
+.queue{display:flex;flex-direction:column;gap:8px}
+.q{border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.q.top{border-color:var(--signal)}
+.q header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.count{font-family:var(--f-mono);font-size:.72rem;font-weight:500;padding:1px 7px;border-radius:999px;background:var(--signal-soft);color:var(--signal)}
+.q p{margin:0}
+.q .from{font-size:.75rem;color:var(--muted)}
+.q .actions{display:flex;gap:6px;flex-wrap:wrap}
+.q .actions button{font-size:.78rem;padding:4px 9px}
+.q.done{opacity:.55}
+
+/* quick check */
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:.82rem}
+.bar .track{grid-column:1/-1;height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}
+.bar .track i{display:block;height:100%;background:var(--muted);transition:width .4s}
+.bar.correct .track i{background:var(--good)}
+.bar .mono{text-align:right}
+
+/* learner panel */
+.student{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-width:0;position:sticky;top:12px}
+.student .head{background:var(--accent);color:var(--accent-ink);padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.student .head h3{font-size:.95rem}
+.student .head span{font-size:.75rem;opacity:.85}
+.student .body{padding:14px;display:flex;flex-direction:column;gap:14px;max-height:760px;overflow-y:auto}
+.justsaid{background:var(--sunk);border-radius:8px;padding:10px;font-size:.88rem}
+.justsaid .mono{color:var(--muted);display:block;margin-bottom:2px}
+.room{border:1px solid var(--signal);background:var(--signal-soft);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.room strong{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--signal)}
+.ask{display:flex;flex-direction:column;gap:8px}
+.ask textarea{width:100%;min-height:64px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg)}
+.ask .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.ask label{font-size:.8rem;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.reply{border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:.86rem;display:flex;flex-direction:column;gap:4px}
+.reply q{font-style:italic;color:var(--muted)}
+.check{border:1px solid var(--accent);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.check .opts{display:flex;flex-direction:column;gap:6px}
+.check .opts button{text-align:left;border:1px solid var(--line);background:var(--bg);padding:8px 10px;border-radius:8px}
+.check .opts button.right{border-color:var(--good);background:color-mix(in srgb,var(--good) 14%,transparent)}
+.check .opts button.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.note{font-size:.78rem;color:var(--muted)}
+.foot{font-size:.8rem;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 24px}
+.foot b{color:var(--ink);font-weight:600}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>Seminar Companion</h1>
+      <p>Live echo, summary, clarify, question queue and quick checks for hybrid sessions <span class="badge" id="srcBadge">Example · Week 8 slides</span></p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="View">
+        <button id="vBoth" aria-pressed="true">Both</button>
+        <button id="vTutor" aria-pressed="false">Tutor</button>
+        <button id="vStudent" aria-pressed="false">Learner</button>
+      </div>
+      <button class="btn primary" id="play">Start session</button>
+      <select class="btn" id="speed" aria-label="Playback speed">
+        <option value="2600">1×</option><option value="1100" selected>2×</option><option value="450">5×</option>
+      </select>
+      <button class="btn" id="reset">Reset</button>
+      <span class="btn file">Load Teams transcript (.vtt)<input type="file" id="upload" accept=".vtt,.txt,text/vtt,text/plain" aria-label="Load Teams transcript"></span>
+    </div>
+  </header>
+
+  <div class="status" id="status">
+    <span class="live"><span class="dot"></span><span id="liveTxt">Not started</span></span>
+    <span class="mono" id="clock">00:00:00</span>
+    <div class="progress" aria-hidden="true"><i id="prog"></i></div>
+    <span id="topicTxt"></span>
+  </div>
+
+  <main class="stage" id="stage">
+    <section class="tutor" aria-label="Tutor console">
+      <div class="panel feed">
+        <div class="paneLabel"><h3>Live echo</h3><span>Tutor mic only · key terms highlighted</span></div>
+        <div class="transcript" id="transcript"></div>
+      </div>
+      <div class="panel">
+        <div class="paneLabel"><h3>What we've covered</h3><span id="sumCount">0 points</span></div>
+        <ol class="summary" id="summary"></ol>
+        <h2>Key terms so far</h2>
+        <div class="terms" id="terms"></div>
+      </div>
+      <div class="panel">
+        <div class="paneLabel"><h3>Question queue</h3><span id="qCount">0 waiting</span></div>
+        <div class="queue" id="queue"></div>
+      </div>
+      <div class="panel" style="grid-column:1/-1">
+        <div class="paneLabel"><h3>Quick check</h3><span id="checkMeta">Covers the last section</span></div>
+        <div id="checkTutor"></div>
+      </div>
+    </section>
+
+    <aside class="student" aria-label="Learner panel">
+      <div class="head"><h3>Session panel</h3><span>Learner view · Teams tab</span></div>
+      <div class="body">
+        <div id="roomBox"></div>
+        <div>
+          <h2 style="margin-bottom:6px">Just said</h2>
+          <div class="justsaid" id="justSaid"><span class="note">Waiting for the tutor to start.</span></div>
+        </div>
+        <div>
+          <h2 style="margin-bottom:6px">So far</h2>
+          <ol class="summary" id="sSummary"></ol>
+        </div>
+        <div id="sCheck"></div>
+        <div class="ask">
+          <h2>Ask or clarify</h2>
+          <textarea id="askText" placeholder="e.g. What does distributed learning mean?"></textarea>
+          <div class="row">
+            <label><input type="checkbox" id="anon" checked> Ask anonymously</label>
+            <div style="display:flex;gap:6px">
+              <button class="btn" id="clarifyBtn">Clarify for me</button>
+              <button class="btn primary" id="askBtn">Send to tutor</button>
+            </div>
+          </div>
+          <div id="replies" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <div><b>What's simulated here.</b> The example session (written from the Week 8 MA slides), the other learners' questions and their quiz answers are made up for the demo. Summaries, clarifications and quick checks are pre-written for the sample and built with simple text rules for a loaded transcript.</div>
+    <div><b>In the live version.</b> Speech-to-text runs on the tutor's mic (Whisper). A language model (local or a UK-hosted service) writes the summaries, explanations and checks. The tutor releases everything that reaches the learners.</div>
+    <div><b>Your own transcript.</b> In Teams, open the meeting chat → Recap → Transcript → Download as .vtt, then load it with the button above.</div>
+  </footer>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- Sample session (fictional) ---------- */
+const SAMPLE = {
+  topic: "Week 8 · ‘Open’ as a movement",
+  lines: [
+    ["00:01:05","Tutor","Evening all, and welcome to those joining online. Tonight is Week 8: ‘open’ as a movement."],
+    ["00:01:40","Tutor","Four questions tonight. What is open? What is distributed learning? And how do we evaluate change? All of it feeds LO2, your intervention proposal."],
+    ["00:02:25","Tutor","Our two key thinkers are Ivan Illich and Aaron Swartz. Swartz campaigned for open access to research, and paid a heavy price for it."],
+    ["00:03:10","Tutor","Let's start with Illich. In Deschooling Society, from 1971, he argues that school teaches us to confuse teaching with learning."],
+    ["00:03:55","Tutor","He also says we confuse a diploma with competence. That one should land with anyone who's taught in vocational education."],
+    ["00:04:40","Tutor","So where do we actually learn? Mostly in informal spaces: at work, at home, online, from each other."],
+    ["00:05:30","Tutor","Illich said a good educational system should do three things. First, give everyone who wants to learn access to resources at any time in their lives."],
+    ["00:06:10","Tutor","Second, empower anyone who wants to share what they know. Third, give people the chance to challenge things in public."],
+    ["00:06:55","Tutor","That's really the essence of the open movement. It takes in open source software, open publishing of journals, and for us, open educational resources."],
+    ["00:07:40","Tutor","Have a look at OER World Map and OER Commons. They're both directories of open educational resources you can use and adapt."],
+    ["00:08:20","Tutor","Quick question for the room and online: what do you think ‘open’ means in your own setting? Put it in the panel."],
+    ["00:09:15","Tutor","Now distributed learning. Illich backed giving people tape recorders rather than television in Latin America."],
+    ["00:10:00","Tutor","The point was two-way: everyone could record, keep and share their own stories, not just receive broadcasts."],
+    ["00:10:45","Tutor","This was before the internet, and it was opposed, because connecting people to each other is powerful."],
+    ["00:11:30","Tutor","Today we'd call that digital storytelling and heritage preservation."],
+    ["00:12:15","Tutor","And there are alternative learning models built around hubs and networks: Khan Academy, Duolingo, YouTube, MOOCs, FutureLearn. What else would you add?"],
+    ["00:13:20","Tutor","Linking to the assignment. Your intervention can be anything from your syllabus, or something informal."],
+    ["00:14:05","Tutor","Examples: staying safe online, a cultural event from your community, budgeting for young adults, a recipe and its origins, trusting the news."],
+    ["00:14:50","Tutor","Literally anything, as long as you can justify it as learning and present it in a digital format. And the digital format really can be anything."],
+    ["00:15:40","Tutor","Next, theories of change. Do a search on theories of change in learning and teaching with technology."],
+    ["00:16:25","Tutor","Go beyond SAMR. Look at Salmon's five-stage model, or anything else you find that fits your context."],
+    ["00:17:10","Tutor","Then the key question: how can we evaluate whether anything actually changed because of our intervention?"],
+    ["00:18:00","Tutor","Before next week, find the proposal planning template, and the guide and planning document in Files on Canvas."],
+    ["00:18:45","Tutor","Have a go at starting your plan and think about your reading. You present on December the 10th, with tutorials next week."],
+    ["00:19:30","Tutor","Next week is a writing workshop, or there's the Walsall College conference with a keynote on AI in assessment."]
+  ],
+  terms: {
+    "deschooling":"Illich's idea that formal schooling isn't the only, or best, route to learning, and that society over-relies on it.",
+    "open movement":"A wider movement for free access and sharing: open source software, open-access journals and open educational resources.",
+    "open educational resources":"Teaching and learning materials that are free to use, adapt and share, such as those on OER Commons.",
+    "open access":"Research that anyone can read for free, without a paywall. Aaron Swartz campaigned for this.",
+    "informal spaces":"Places we learn outside formal education: work, home, online communities, each other.",
+    "distributed learning":"Learning spread across people and networks rather than delivered from one central place, like Illich's tape recorders.",
+    "digital storytelling":"Using digital media to record and share personal or community stories.",
+    "heritage preservation":"Recording and keeping a community's culture and stories so they aren't lost.",
+    "hubs and networks":"Learning models built around connections between people and resources: Khan Academy, Duolingo, MOOCs.",
+    "moocs":"Massive Open Online Courses: free or low-cost online courses open to anyone, such as on FutureLearn.",
+    "samr":"A model of technology use: Substitution, Augmentation, Modification, Redefinition.",
+    "salmon's five-stage model":"Gilly Salmon's model for online learning: access and motivation, socialisation, information exchange, knowledge construction, development.",
+    "theories of change":"Explanations of how and why an intervention is expected to lead to a result. They help you plan and evaluate.",
+    "intervention":"The digital learning change you are proposing for LO2, in a context you choose."
+  },
+  checkpoints: {
+    2:"Week 8 asks: what is open, what is distributed learning, and how do we evaluate change? It feeds the LO2 intervention proposal.",
+    5:"Illich (Deschooling Society, 1971): school makes us confuse teaching with learning and a diploma with competence. Most learning happens in informal spaces.",
+    9:"Illich's three purposes (access, sharing, public challenge) sum up the open movement: open source, open access and open educational resources.",
+    15:"Distributed learning: Illich's tape recorders let people record and share their own stories. Today's version: digital storytelling and hubs like Khan Academy and MOOCs.",
+    18:"Assignment: the intervention can be formal or informal, on any topic, as long as it's justified as learning and presented digitally.",
+    21:"Theories of change: go beyond SAMR (e.g. Salmon's five-stage model) and plan how you'll evaluate whether anything changed.",
+    24:"Next steps: planning template and guide on Canvas, tutorials next week, presentations on 10 December."
+  },
+  incoming: [
+    {at:4, who:"Online learner", text:"Is Illich saying qualifications are pointless?", cluster:"deschooling"},
+    {at:5, who:"In the room", text:"How does deschooling fit with apprenticeships, which are quite formal?", cluster:"deschooling"},
+    {at:9, who:"Online learner", text:"Can I use open educational resources in my intervention or does it have to be my own material?", cluster:"open educational resources"},
+    {at:11, who:"Online learner", text:"Sorry, my sound dropped. What was the bit about tape recorders?", cluster:"distributed learning"},
+    {at:16, who:"In the room", text:"Does the intervention have to be with my own learners?", cluster:"intervention"},
+    {at:17, who:"Online learner", text:"Could the intervention be a podcast?", cluster:"intervention"},
+    {at:21, who:"Online learner", text:"Is Salmon's model only for online courses?", cluster:"salmon's five-stage model"},
+    {at:22, who:"Online learner", text:"Where exactly is the planning template on Canvas?", cluster:"planning template"}
+  ],
+  checks: [
+    {upTo:12, items:[
+      {q:"According to Illich, school teaches us to confuse teaching with…", o:["Assessment","Learning","Discipline","Technology"], a:1},
+      {q:"Which of these is part of the open movement as described tonight?", o:["Paywalled journals","Open educational resources","Licensed exam boards","Closed VLEs"], a:1},
+      {q:"Why did Illich prefer tape recorders to television?", o:["They were cheaper to broadcast","They let everyone record and share their own stories","They had better sound","Governments supported them"], a:1}
+    ]},
+    {upTo:99, items:[
+      {q:"For the LO2 intervention, the topic must be…", o:["From the formal syllabus only","Justified as learning and presented digitally","About AI","A MOOC"], a:1},
+      {q:"Which model were you asked to look beyond SAMR to?", o:["Bloom's taxonomy","Salmon's five-stage model","Maslow's hierarchy","Kolb's cycle"], a:1},
+      {q:"When do you present your proposal?", o:["Next week","10 December","After Christmas","At the Walsall conference"], a:1}
+    ]}
+  ]
+};
+
+/* ---------- State ---------- */
+let SRC = SAMPLE, state;
+function fresh(){
+  return {i:0, playing:false, timer:null, summary:[], newSum:-1, terms:new Set(), queue:[], room:null,
+          check:null, checkSeq:0, replies:[], qid:0};
+}
+state = fresh();
+
+/* ---------- Transcript upload (.vtt / .txt) ---------- */
+const STOP = new Set("about above after again against because before being below between could doesn didn does doing during every first going gonna having into itself just know like little maybe might more most much need other ourselves really right should something still that their them then there these they thing things think this those through today under until very want were what when where which while would your yeah okay also thats youre theyre were weve dont cant wont isnt".split(" "));
+function parseTranscript(text){
+  const out = [];
+  const blocks = text.replace(/\r/g,"").split(/\n\n+/);
+  for (const b of blocks){
+    const rows = b.split("\n").filter(Boolean);
+    const tIdx = rows.findIndex(r => r.includes("-->"));
+    if (tIdx === -1){ if(!/^WEBVTT/.test(b)) rows.forEach(r=>out.push(["", "", r])); continue; }
+    const time = rows[tIdx].split("-->")[0].trim().replace(/\.\d+$/,"").padStart(8,"0");
+    let body = rows.slice(tIdx+1).join(" ");
+    let who = "";
+    const m = body.match(/<v\s+([^>]+)>/); if (m) who = m[1].trim();
+    body = body.replace(/<[^>]+>/g,"").trim();
+    if (body) out.push([time.slice(-8), who, body]);
+  }
+  // merge consecutive fragments from the same speaker into ~sentence-length lines
+  const merged = [];
+  for (const l of out){
+    const last = merged[merged.length-1];
+    if (last && last[1]===l[1] && last[2].length < 140 && !/[.?!]$/.test(last[2])) last[2] += " " + l[2];
+    else merged.push([...l]);
+  }
+  return merged;
+}
+function buildFromTranscript(lines, name){
+  const freq = {};
+  lines.forEach(l => l[2].toLowerCase().replace(/[^a-z\s-]/g," ").split(/\s+/).forEach(w=>{
+    if (w.length>5 && !STOP.has(w)) freq[w]=(freq[w]||0)+1; }));
+  const top = Object.entries(freq).filter(([,n])=>n>1).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([w])=>w);
+  const terms = {}; top.forEach(t => terms[t] = null);
+  const score = s => top.reduce((n,t)=>n+(s.toLowerCase().includes(t)?1:0),0);
+  const checkpoints = {}; const step = Math.max(5, Math.round(lines.length/8));
+  for (let i=step-1; i<lines.length; i+=step){
+    const win = lines.slice(Math.max(0,i-step+1), i+1).map(l=>l[2]);
+    const best = win.slice().sort((a,b)=>score(b)-score(a)||b.length-a.length)[0];
+    checkpoints[i] = best.length>200 ? best.slice(0,197)+"…" : best;
+  }
+  // cloze quick checks from the transcript
+  const checks = [];
+  const half = Math.floor(lines.length/2);
+  [[0,half],[half,lines.length]].forEach(([s,e],k)=>{
+    const items = [];
+    const used = new Set();
+    for (let i=s;i<e && items.length<3;i++){
+      const txt = lines[i][2]; if (txt.length<50) continue;
+      const t = top.find(t=>txt.toLowerCase().includes(t) && !used.has(t)); if(!t) continue;
+      used.add(t);
+      const others = top.filter(x=>x!==t).sort(()=>Math.random()-.5).slice(0,3);
+      if (others.length<3) continue;
+      const opts = [t,...others].sort(()=>Math.random()-.5);
+      const blanked = txt.replace(new RegExp(t,"i"),"_____");
+      items.push({q:`Fill the gap: “${blanked.length>180?blanked.slice(0,177)+"…":blanked}”`, o:opts, a:opts.indexOf(t)});
+    }
+    if (items.length) checks.push({upTo: k===0? half-1 : 1e9, items});
+  });
+  return {topic:name, lines, terms, checkpoints, incoming:[], checks, uploaded:true};
+}
+$("upload").addEventListener("change", e => {
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const lines = parseTranscript(String(r.result));
+    if (lines.length < 3){ $("liveTxt").textContent = "That file has no readable transcript lines. Download the .vtt from the meeting Recap and try again."; return; }
+    SRC = buildFromTranscript(lines, f.name.replace(/\.[^.]+$/,""));
+    $("srcBadge").textContent = "Your transcript · " + lines.length + " lines";
+    reset();
+  };
+  r.readAsText(f);
+  e.target.value = "";
+});
+
+/* ---------- Playback ---------- */
+function tick(){
+  if (state.i >= SRC.lines.length){ stop(); $("liveTxt").textContent="Session ended"; return; }
+  const i = state.i, line = SRC.lines[i];
+  Object.keys(SRC.terms).forEach(t => { if (line[2].toLowerCase().includes(t)) state.terms.add(t); });
+  if (SRC.checkpoints[i]){ state.summary.push(SRC.checkpoints[i]); state.newSum = state.summary.length-1; }
+  SRC.incoming.filter(q=>q.at===i).forEach(q=>addQuestion(q.text, q.who, q.cluster));
+  state.i++;
+  render();
+}
+function play(){
+  if (state.i >= SRC.lines.length) reset();
+  state.playing = true; tick();
+  state.timer = setInterval(tick, +$("speed").value);
+  render();
+}
+function stop(){ state.playing=false; clearInterval(state.timer); render(); }
+function reset(){ clearInterval(state.timer); state = fresh(); render(); }
+$("play").onclick = () => state.playing ? stop() : play();
+$("reset").onclick = reset;
+$("speed").onchange = () => { if (state.playing){ clearInterval(state.timer); state.timer=setInterval(tick, +$("speed").value);} };
+
+/* ---------- Questions ---------- */
+function clusterOf(text){
+  const lt = text.toLowerCase();
+  const hit = Object.keys(SRC.terms).find(t => lt.includes(t) || lt.includes(t.split(" ")[0]));
+  return hit || lt.replace(/[^a-z\s]/g,"").split(/\s+/).filter(w=>w.length>5 && !STOP.has(w))[0] || "general";
+}
+function addQuestion(text, who, cluster){
+  cluster = cluster || clusterOf(text);
+  let g = state.queue.find(g=>g.cluster===cluster && g.status==="waiting");
+  if (!g){ g = {id:++state.qid, cluster, items:[], status:"waiting"}; state.queue.push(g); }
+  g.items.push({text, who});
+}
+function putToRoom(id){
+  const g = state.queue.find(g=>g.id===id); if(!g) return;
+  g.status="room";
+  state.room = {text:g.items[0].text, n:g.items.length, cluster:g.cluster};
+  render();
+}
+function dismiss(id){ const g = state.queue.find(g=>g.id===id); if(g){ g.status="answered"; render(); } }
+
+/* ---------- Clarify ---------- */
+function clarify(text){
+  const lt = text.toLowerCase();
+  const said = SRC.lines.slice(0, state.i);
+  let term = Object.keys(SRC.terms).find(t => lt.includes(t)) ||
+             Object.keys(SRC.terms).find(t => t.split(/[\s-]/).some(w => w.length>4 && lt.includes(w)));
+  const words = lt.replace(/[^a-z\s-]/g," ").split(/\s+/).filter(w=>w.length>4 && !STOP.has(w));
+  const scoreLine = l => (term && l[2].toLowerCase().includes(term) ? 5 : 0) + words.filter(w=>l[2].toLowerCase().includes(w)).length;
+  const best = said.map(l=>[scoreLine(l),l]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0])[0];
+  if (!best && !term) return {text:"That hasn't come up yet in this session. I've sent it to the tutor's queue instead.", quote:null, sent:true};
+  const def = term && SRC.terms[term];
+  return {
+    text: def ? `In plain terms: ${def}` : "Here's where that came up. In the live version the AI rewrites this in plain English for you.",
+    quote: best ? `${best[1][0]} · ${best[1][2]}` : null, sent:false
+  };
+}
+$("clarifyBtn").onclick = () => {
+  const t = $("askText").value.trim(); if(!t) return;
+  const r = clarify(t);
+  if (r.sent) addQuestion(t, $("anon").checked ? "Anonymous" : "You");
+  state.replies.unshift({ask:t, ...r}); $("askText").value=""; render();
+};
+$("askBtn").onclick = () => {
+  const t = $("askText").value.trim(); if(!t) return;
+  addQuestion(t, $("anon").checked ? "Anonymous" : "You");
+  state.replies.unshift({ask:t, text:"Sent to the tutor. Similar questions are grouped, so the most-asked ones get picked up first.", quote:null});
+  $("askText").value=""; render();
+};
+
+/* ---------- Quick check ---------- */
+function currentCheck(){
+  const reached = state.i - 1;
+  return SRC.checks.find(c => reached <= c.upTo) || SRC.checks[SRC.checks.length-1];
+}
+function releaseCheck(){
+  const c = currentCheck(); if(!c) return;
+  const seq = ++state.checkSeq;
+  state.check = {items:c.items, idx:0, mine:{}, tally:c.items.map(it=>it.o.map(()=>0)), seq};
+  // simulate other learners answering
+  const others = 11;
+  c.items.forEach((it,qi)=>{
+    for (let s=0;s<others;s++){
+      setTimeout(()=>{
+        if (!state.check || state.check.seq!==seq) return;
+        const pick = Math.random()<0.68 ? it.a : Math.floor(Math.random()*it.o.length);
+        state.check.tally[qi][pick]++; renderCheck();
+      }, 400 + Math.random()*5000);
+    }
+  });
+  render();
+}
+function answer(qi, oi){
+  const c = state.check; if(!c || c.mine[qi]!==undefined) return;
+  c.mine[qi]=oi; c.tally[qi][oi]++;
+  render();
+}
+
+/* ---------- Render ---------- */
+function highlight(s){
+  let h = esc(s);
+  Object.keys(SRC.terms).sort((a,b)=>b.length-a.length).forEach(t=>{
+    h = h.replace(new RegExp("(" + t.replace(/[-]/g,"\\-") + ")","gi"), "<mark>$1</mark>");
+  });
+  return h;
+}
+function renderCheck(){
+  const c = state.check, box = $("checkTutor");
+  const avail = state.i>2 && SRC.checks.length;
+  if (!c){
+    box.innerHTML = `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <button class="btn signal" id="rel" ${avail?"":"disabled"}>Release quick check</button>
+      <span class="note">${avail ? "3 questions on what's been covered. Learners answer in their panel; you see results live." : "Available once the session has started."}</span></div>`;
+    const b=$("rel"); if(b) b.onclick=releaseCheck;
+    $("sCheck").innerHTML="";
+    return;
+  }
+  box.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">${c.items.map((it,qi)=>{
+      const total = c.tally[qi].reduce((a,b)=>a+b,0)||1;
+      const pc = Math.round(100*c.tally[qi][it.a]/total);
+      return `<div style="display:flex;flex-direction:column;gap:8px;min-width:0"><p style="margin:0;font-weight:600">${esc(it.q)}</p>
+        <div class="bars">${it.o.map((o,oi)=>{const n=c.tally[qi][oi];return `<div class="bar ${oi===it.a?"correct":""}"><span>${esc(o)}</span><span class="mono">${n}</span><div class="track"><i style="width:${100*n/total}%"></i></div></div>`}).join("")}</div>
+        <span class="note">${pc}% correct · ${c.tally[qi].reduce((a,b)=>a+b,0)} answers${pc<60?' · <b style="color:var(--signal)">worth revisiting</b>':""}</span></div>`;
+    }).join("")}</div>
+    <div style="margin-top:12px"><button class="btn" id="closeCheck">Close check</button></div>`;
+  $("closeCheck").onclick = () => { state.check=null; render(); };
+  // learner side
+  const done = Object.keys(c.mine).length;
+  $("sCheck").innerHTML = `<div class="check"><h2>Quick check · ${done}/${c.items.length}</h2>${c.items.map((it,qi)=>{
+      const mine = c.mine[qi];
+      return `<div style="display:flex;flex-direction:column;gap:6px"><p style="margin:0;font-weight:600">${esc(it.q)}</p><div class="opts">${it.o.map((o,oi)=>{
+          let cls = ""; if (mine!==undefined){ if (oi===it.a) cls="right"; else if (oi===mine) cls="wrong"; }
+          return `<button class="${cls}" data-q="${qi}" data-o="${oi}" ${mine!==undefined?"disabled":""}>${esc(o)}</button>`}).join("")}</div></div>`;
+    }).join("")}<span class="note">Answers are anonymous. Your tutor sees the class totals only.</span></div>`;
+  $("sCheck").querySelectorAll("button[data-q]").forEach(b=>b.onclick=()=>answer(+b.dataset.q,+b.dataset.o));
+}
+function render(){
+  const n = SRC.lines.length, i = state.i;
+  $("play").textContent = state.playing ? "Pause" : (i>0 && i<n ? "Resume" : "Start session");
+  $("status").classList.toggle("playing", state.playing);
+  $("liveTxt").textContent = state.playing ? "Listening" : i===0 ? "Not started" : i>=n ? "Session ended" : "Paused";
+  $("clock").textContent = i ? (SRC.lines[i-1][0] || "--:--:--") : "00:00:00";
+  $("prog").style.width = (100*i/n)+"%";
+  $("topicTxt").textContent = SRC.topic;
+
+  // transcript
+  const tr = $("transcript");
+  tr.innerHTML = i ? SRC.lines.slice(0,i).map((l,k)=>`<div class="line ${k===i-1?"latest":""}"><span class="mono">${esc(l[0].slice(-5))}</span><div>${l[1]?`<span class="who">${esc(l[1])}</span>`:""}${highlight(l[2])}</div></div>`).join("")
+                   : `<div class="empty">Press <b>Start session</b> to play the sample seminar, or load your own Teams transcript.</div>`;
+  tr.scrollTop = tr.scrollHeight;
+
+  // summary
+  const sumHTML = state.summary.length ? state.summary.map((s,k)=>`<li class="${k===state.newSum?"new":""}">${esc(s)}</li>`).join("") : "";
+  $("summary").innerHTML = sumHTML || `<li class="note" style="list-style:none;margin-left:-18px">Points appear here every few minutes.</li>`;
+  $("sSummary").innerHTML = sumHTML || `<li class="note" style="list-style:none;margin-left:-18px">Nothing yet.</li>`;
+  $("sumCount").textContent = state.summary.length + (state.summary.length===1?" point":" points");
+  $("terms").innerHTML = [...state.terms].map(t=>`<span class="chip">${esc(t)}</span>`).join("") || `<span class="note">None yet.</span>`;
+
+  // queue
+  const waiting = state.queue.filter(g=>g.status==="waiting").sort((a,b)=>b.items.length-a.items.length);
+  const handled = state.queue.filter(g=>g.status!=="waiting");
+  $("qCount").textContent = waiting.length + " waiting";
+  $("queue").innerHTML = (waiting.length||handled.length) ? [...waiting, ...handled].map((g,k)=>`
+    <div class="q ${g.status==="waiting"&&k===0?"top":""} ${g.status!=="waiting"?"done":""}">
+      <header><span class="chip">${esc(g.cluster)}</span><span class="count">${g.items.length}× asked</span></header>
+      <p>${esc(g.items[0].text)}</p>
+      ${g.items.length>1?`<span class="from">Also: ${g.items.slice(1).map(x=>"“"+esc(x.text)+"”").join(" · ")}</span>`:""}
+      <span class="from">${g.items.map(x=>esc(x.who)).join(", ")}</span>
+      ${g.status==="waiting"?`<div class="actions"><button class="btn primary" data-room="${g.id}">Put to the room</button><button class="btn" data-done="${g.id}">Answered</button></div>`:`<span class="from">${g.status==="room"?"Put to the room":"Marked answered"}</span>`}
+    </div>`).join("") : `<div class="empty">Learner questions are grouped here, most-asked first.</div>`;
+  $("queue").querySelectorAll("[data-room]").forEach(b=>b.onclick=()=>putToRoom(+b.dataset.room));
+  $("queue").querySelectorAll("[data-done]").forEach(b=>b.onclick=()=>dismiss(+b.dataset.done));
+
+  // learner
+  const last = i ? SRC.lines[i-1] : null;
+  $("justSaid").innerHTML = last ? `<span class="mono">${esc(last[0])}</span>${highlight(last[2])}` : `<span class="note">Waiting for the tutor to start.</span>`;
+  $("roomBox").innerHTML = state.room ? `<div class="room"><strong>Question to the room</strong><span>${esc(state.room.text)}</span><span class="note">${state.room.n} ${state.room.n===1?"person":"people"} asked about ${esc(state.room.cluster)}</span></div>` : "";
+  $("replies").innerHTML = state.replies.map(r=>`<div class="reply"><b>${esc(r.ask)}</b><span>${esc(r.text)}</span>${r.quote?`<q>${esc(r.quote)}</q>`:""}</div>`).join("");
+
+  renderCheck();
+}
+
+/* ---------- View toggle ---------- */
+const views = {vBoth:"", vTutor:"only-tutor", vStudent:"only-student"};
+Object.keys(views).forEach(id => $(id).onclick = () => {
+  Object.keys(views).forEach(k => $(k).setAttribute("aria-pressed", k===id));
+  $("stage").className = "stage " + views[id];
+});
+
+render();
+})();
+</script>
+
+</body>
+</html>

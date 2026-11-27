@@ -511,6 +511,8 @@ function renderLearner(){
   renderLearnerTranscript();
   $("roomBox").innerHTML = S.room ? `<div class="room"><strong>Question to the room</strong><span>${esc(S.room.text)}</span><span class="note">${S.room.n} ${S.room.n === 1 ? "person" : "people"} asked about ${esc(S.room.cluster)}</span></div>` : "";
   $("roomBox").hidden = !S.room;
+  // the room banner changes the transcript's height: keep a reader who was following the latest line there
+  if ($("jumpLatest").hidden){ const tb = $("lTranscript"); tb.scrollTop = tb.scrollHeight; }
   const sum = S.summary || [];
   $("sSummary").innerHTML = sum.length ? sum.map(s => `<li>${esc(s)}</li>`).join("") : `<li class="note bare">Nothing yet.</li>`;
   $("replies").innerHTML = L.replies.map(r => `<div class="reply"><b>${esc(r.ask)}</b><span>${esc(r.text)}</span>${r.quote ? `<q>${esc(r.quote)}</q>` : ""}</div>`).join("");

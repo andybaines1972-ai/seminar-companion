@@ -50,9 +50,10 @@ function clarify(text, S){
   const best = said.map((l,i) => [score(l), l, i]).filter(x => x[0] > 0).sort((a,b) => b[0] - a[0] || b[2] - a[2])[0];
   if (!best && !term) return { text: "That hasn't come up yet. I've sent it to your tutor instead.", quote: null, send: true };
   const def = term && terms[term];
+  // no meaning written yet: show where it came up and pass the question to the tutor as well
   return {
-    text: def ? `In plain terms: ${def}` : "Here's where that came up. Ask your tutor if it's still unclear.",
-    quote: best ? `${best[1][0]} · ${best[1][2]}` : null, send: false
+    text: def ? `In plain terms: ${def}` : "Here's where that came up. I've also asked your tutor to explain it.",
+    quote: best ? `${best[1][0]} · ${best[1][2]}` : null, send: !def
   };
 }
 
@@ -155,7 +156,8 @@ let T = null, SRC = null;
 
 function startTutor(s){
   T = { ...s, src: null, lines: [], i: 0, timer: null, summary: [], terms: {}, room: null, check: null, lastSeq: 0,
-        status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now() };
+        status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now(),
+        suggest: null, sugFrom: 0, lastHeard: 0, peak: 0, fb: null };
   show("tutorView");
   $("tTitle").textContent = T.title;
   const joinUrl = SITE + "?join=" + T.code, joinShort = joinUrl.replace(/^https?:\/\//,"");
@@ -166,7 +168,7 @@ function startTutor(s){
   $("qrHuge").innerHTML = qrSvg(joinUrl);
   $("codeHuge").textContent = T.code;
   $("linkHuge").textContent = joinShort;
-  joinPresence(T.code, "tutor", "tutor", n => { $("online").textContent = n + (n === 1 ? " learner" : " learners") + " connected"; });
+  joinPresence(T.code, "tutor", "tutor", n => { T.peak = Math.max(T.peak, n); $("online").textContent = n + (n === 1 ? " learner" : " learners") + " connected"; });
   sb.channel("tutor-" + T.id)
     .on("postgres_changes", { event: "*", schema: "public", table: "questions", filter: "session_id=eq." + T.id }, p => {
       if (p.eventType === "INSERT") T.questions.push(p.new);
@@ -185,7 +187,7 @@ function startTutor(s){
       if (st.feed) T.feedId = st.feed;
       T.offset = st.base || 0;
       Object.assign(T, { lines: st.lines || [], summary: st.summary || [], terms: st.terms || {}, room: st.room || null,
-                         check: st.check || null, status: st.status === "live" ? "paused" : (st.status || "ready") });
+                         check: st.check || null, fb: st.feedback || null, status: st.status === "live" ? "paused" : (st.status || "ready") });
       T.lastSeq = T.check ? T.check.seq : 0;
       if (T.check) sb.from("answers").select("*").eq("session_id", T.id).eq("check_seq", T.check.seq).then(({ data }) => { T.answers = data || []; renderTutorCheck(); });
     }
@@ -206,7 +208,7 @@ async function send(){
   // send the last 200 lines with their starting index, so learners can stitch together the full transcript
   // T.offset = how many earlier lines were dropped (only after a tutor refresh)
   const keepFrom = Math.max(0, T.lines.length - 200), base = (T.offset || 0) + keepFrom;
-  const state = { title: T.title, status: T.status, feed: T.feedId, base, lines: T.lines.slice(keepFrom).map(l => l[3] ? [l[0], l[1], "", 1] : l), summary: T.summary, terms: T.terms, room: T.room, check: T.check };
+  const state = { title: T.title, status: T.status, feed: T.feedId, base, lines: T.lines.slice(keepFrom).map(l => l[3] ? [l[0], l[1], "", 1] : l), summary: T.summary, terms: T.terms, room: T.room, check: T.check, feedback: T.fb };
   const { error } = await sb.rpc("tutor_set_state", { p_session: T.id, p_secret: T.secret, p_state: state });
   $("sync").textContent = error ? "Not synced: " + error.message : "Synced with learners";
   $("sync").classList.toggle("bad", !!error);
@@ -217,6 +219,22 @@ function addLine(line, srcTerms){
   T.lines.push(line);
   const lt = line[2].toLowerCase();
   Object.keys(srcTerms || {}).forEach(t => { if (lt.includes(t) && !(t in T.terms)) T.terms[t] = srcTerms[t]; });
+  if (T.src !== "example") maybeSuggest();     // the example has its own summary points
+}
+/* Suggested summary point: every 6 new lines, offer the line that best reflects the session's recurring words.
+   No AI: it picks an existing line, and nothing reaches learners until the tutor clicks Add. */
+function maybeSuggest(){
+  if (T.suggest || T.lines.length - T.sugFrom < 6) return;
+  const all = T.lines.filter(l => !l[3]);
+  const freq = {};
+  all.forEach(l => l[2].toLowerCase().replace(/[^a-z\s-]/g," ").split(/\s+/).forEach(w => { if (w.length > 5 && !STOP.has(w)) freq[w] = (freq[w] || 0) + 1; }));
+  const win = T.lines.slice(T.sugFrom).filter(l => !l[3] && l[2].length >= 40 && !T.summary.includes(l[2]));
+  T.sugFrom = T.lines.length;
+  if (!win.length) return;
+  const score = s => { const ws = [...new Set(s.toLowerCase().replace(/[^a-z\s-]/g," ").split(/\s+/).filter(w => w.length > 5 && !STOP.has(w)))];
+    return ws.reduce((n, w) => n + Math.min(freq[w] || 0, 4), 0) / Math.max(1, Math.sqrt(s.length / 60)); };
+  const best = win.slice().sort((a,b) => score(b[2]) - score(a[2]))[0];
+  if (score(best[2]) > 0) T.suggest = best[2];
 }
 function useSource(src, kind){
   stopFeed(false);
@@ -259,13 +277,15 @@ function startMic(){
   if (T.src !== "mic"){ stopFeed(false); SRC = null; T.src = "mic"; T.micStart = Date.now(); }
   const r = new SR();
   r.lang = "en-GB"; r.continuous = true; r.interimResults = true;
+  T.lastHeard = Date.now(); hideWatchdog();
   r.onresult = e => {
+    T.lastHeard = Date.now(); if (!$("watchdog").hidden) hideWatchdog();
     let interim = "";
     for (let k = e.resultIndex; k < e.results.length; k++){
       const res = e.results[k];
       if (res.isFinal){
         let txt = res[0].transcript.trim();
-        if (txt){ txt = txt[0].toUpperCase() + txt.slice(1); if (!/[.?!]$/.test(txt)) txt += "."; addLine([elapsed(), "Tutor", txt], {}); push(); }
+        if (txt){ txt = txt[0].toUpperCase() + txt.slice(1); if (!/[.?!]$/.test(txt)) txt += "."; addLine([elapsed(), "Tutor", txt], {}); push(); if (T.suggest && !$("suggest").children.length) renderTutor(); }
       } else interim += res[0].transcript;
     }
     T.interim = interim; renderTranscript();
@@ -274,13 +294,29 @@ function startMic(){
     if (e.error === "not-allowed" || e.error === "service-not-allowed"){
       T.micOn = false; T.status = "paused"; renderTutor(); push();
       toast("The microphone was blocked. Allow it from the address bar, and use Edge or Chrome rather than the Teams app.");
-    }
+    } else if (e.error === "audio-capture") showWatchdog("The microphone isn't sending sound. Check it's plugged in and not muted.");
+    else if (e.error === "network") showWatchdog("The connection to the speech service dropped.");
   };
-  r.onend = () => { if (T.micOn) { try { r.start(); } catch {} } };
+  // the browser ends recognition after silence or a blip; restart it while captions are meant to be on
+  r.onend = () => { if (T.micOn && T.mic === r) { try { r.start(); } catch { showWatchdog("The browser stopped listening."); } } };
   T.mic = r; T.micOn = true; T.status = "live";
   try { r.start(); } catch {}
   renderTutor(); push();
 }
+
+/* ---- caption watchdog: warn the tutor when nothing has been heard for a minute ---- */
+function showWatchdog(msg){ $("wdMsg").textContent = msg; $("watchdog").hidden = false; }
+function hideWatchdog(){ $("watchdog").hidden = true; }
+setInterval(() => {
+  if (!T || !T.micOn){ if (!$("watchdog").hidden) hideWatchdog(); return; }
+  if (Date.now() - T.lastHeard > 60000 && $("watchdog").hidden) showWatchdog("No speech has been heard for over a minute.");
+}, 5000);
+$("wdRestart").onclick = () => {
+  const old = T.mic; T.micOn = false; T.mic = null;
+  try { old && old.abort(); } catch {}
+  startMic(); toast("Captions restarted");
+};
+$("wdDismiss").onclick = () => { T.lastHeard = Date.now(); hideWatchdog(); };
 
 $("micBtn").onclick = () => { if (T.micOn) stopFeed(false); else startMic(); };
 $("pauseBtn").onclick = () => {
@@ -340,9 +376,25 @@ function setStatus(ids, status){
   sb.rpc("tutor_set_question_status", { p_session: T.id, p_secret: T.secret, p_ids: ids, p_status: status })
     .then(({ error }) => { if (error) toast("Couldn't update that question: " + error.message); });
 }
+const FB = "feedback";                          // feedback answers travel as question rows with this cluster
+const realQuestions = () => T.questions.filter(q => q.cluster !== FB);
+function feedbackRows(){
+  return T.questions.filter(q => q.cluster === FB && T.fb && q.who === "fb" + T.fb.seq)
+    .map(q => { try { return JSON.parse(q.text); } catch { return null; } }).filter(Boolean);
+}
+const FB_Q = [
+  ["Did this help you follow the session?", ["Yes, a lot", "A bit", "Not really"]],
+  ["Did you ask anything here that you wouldn't have asked out loud?", ["Yes", "No", "I didn't ask anything"]]
+];
+function feedbackSummary(){
+  const rows = feedbackRows();
+  return { n: rows.length,
+    counts: FB_Q.map((_, qi) => FB_Q[qi][1].map((__, oi) => rows.filter(r => r.a && r.a[qi] === oi).length)),
+    comments: rows.map(r => (r.c || "").trim()).filter(Boolean) };
+}
 function groups(){
   const g = {};
-  T.questions.forEach(q => { const k = q.status + "|" + q.cluster; (g[k] = g[k] || { cluster: q.cluster, status: q.status, items: [] }).items.push(q); });
+  realQuestions().forEach(q => { const k = q.status + "|" + q.cluster; (g[k] = g[k] || { cluster: q.cluster, status: q.status, items: [] }).items.push(q); });
   return Object.values(g);
 }
 
@@ -403,7 +455,18 @@ function renderTutor(){
   sum.querySelectorAll("[data-unpin]").forEach(b => b.onclick = () => { T.summary.splice(+b.dataset.unpin, 1); renderTutor(); push(); });
   $("sumCount").textContent = T.summary.length + (T.summary.length === 1 ? " point" : " points");
   const tk = Object.keys(T.terms);
-  $("terms").innerHTML = tk.map(t => `<span class="chip">${esc(t)}</span>`).join("") || `<span class="note">None yet.</span>`;
+  $("terms").innerHTML = tk.map(t => T.terms[t]
+      ? `<span class="chip" title="${esc(T.terms[t])}">${esc(t)}</span>`
+      : `<button type="button" class="chip nodef" data-term="${esc(t)}" title="Add a meaning for this term">${esc(t)} +</button>`).join("")
+    || `<span class="note">None yet. Add one below.</span>`;
+  $("terms").querySelectorAll("[data-term]").forEach(b => b.onclick = () => { $("termIn").value = b.dataset.term; $("defIn").focus(); });
+  $("suggest").innerHTML = T.suggest ? `<div class="suggest"><span><b>Suggested point:</b> ${esc(T.suggest)}</span>
+      <span class="actions"><button class="btn primary" id="sugAdd">Add to summary</button><button class="btn" id="sugSkip">Skip</button></span></div>` : "";
+  if (T.suggest){
+    $("sugAdd").onclick = () => { T.summary.push(T.suggest); T.suggest = null; T.sumJump = true; renderTutor(); push(); toast("Added to the summary"); };
+    $("sugSkip").onclick = () => { T.suggest = null; renderTutor(); };
+  }
+  renderFeedbackTutor();
   if (T.sumJump){ T.sumJump = false; const ss = $("sumScroll"); ss.scrollTop = ss.scrollHeight; }
   renderQueue();
   renderTutorCheck();
@@ -435,8 +498,31 @@ function renderTranscript(){
   });
   if (nearBottom) tr.scrollTop = tr.scrollHeight;
 }
+function renderFeedbackTutor(){
+  $("fbBtn").textContent = T.fb && T.fb.open ? "Close feedback" : (T.fb ? "Ask for feedback again" : "Ask learners for feedback");
+  $("fbBtn").classList.toggle("signal", !!(T.fb && T.fb.open));
+  if (!T.fb){ $("fbSummary").textContent = "Three quick questions at the end of the session. Answers are anonymous."; return; }
+  const s = feedbackSummary();
+  $("fbSummary").textContent = s.n
+    ? `${s.n} ${s.n === 1 ? "response" : "responses"} · helped them follow: ${s.counts[0][0]} a lot, ${s.counts[0][1]} a bit, ${s.counts[0][2]} not really · asked something they wouldn't out loud: ${s.counts[1][0]}${s.comments.length ? " · " + s.comments.length + (s.comments.length === 1 ? " comment" : " comments") + " (in the notes)" : ""}`
+    : (T.fb.open ? "Waiting for responses… Learners see the questions at the top of their panel." : "No responses.");
+}
+$("fbBtn").onclick = () => {
+  if (T.fb && T.fb.open){ T.fb = { ...T.fb, open: false }; toast("Feedback closed. Results are in the session notes."); }
+  else { T.fb = { seq: (T.fb ? T.fb.seq : 0) + 1, open: true }; toast("Feedback questions sent to learners"); }
+  renderTutor(); push();
+};
+$("termForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const term = $("termIn").value.trim().toLowerCase(), def = $("defIn").value.trim();
+  if (!term){ toast("Type the term first."); $("termIn").focus(); return; }
+  if (!def){ toast("Add a short plain-English meaning, so Clarify can explain it."); $("defIn").focus(); return; }
+  T.terms[term] = def; $("termIn").value = ""; $("defIn").value = "";
+  renderTutor(); push(); toast("Key term added. Learners can now clarify it.");
+});
 function renderQueue(){
   if (!T) return;
+  renderFeedbackTutor();
   const all = groups();
   const waiting = all.filter(g => g.status === "waiting").sort((a,b) => b.items.length - a.items.length);
   const handled = all.filter(g => g.status !== "waiting").slice(-6).reverse();
@@ -515,8 +601,27 @@ function notesData(){
     when: new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }),
     lines: T.lines.filter(l => !l[3]),
     checks: [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])],
-    groups: groups().sort((a,b) => b.items.length - a.items.length)
+    groups: groups().sort((a,b) => b.items.length - a.items.length),
+    stats: usageStats(), feedback: T.fb ? { ...feedbackSummary(), questions: FB_Q } : null
   };
+}
+/* usage figures for evaluating a session */
+function usageStats(){
+  const qs = realQuestions(), checks = [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])];
+  const answered = checks.reduce((n, c) => n + c.tally.reduce((m, t) => m + t.reduce((a, b) => a + b, 0), 0), 0);
+  const correct = checks.reduce((n, c) => n + c.items.reduce((m, it, qi) => m + c.tally[qi][it.a], 0), 0);
+  const rows = [
+    ["Most learners connected at once", String(T.peak)],
+    ["Questions sent to the tutor", String(qs.length)],
+    ["…sent anonymously", String(qs.filter(q => q.who === "Anonymous").length)],
+    ["Question groups put to the room", String(groups().filter(g => g.status === "room").length)],
+    ["Quick-check questions released", String(checks.reduce((n, c) => n + c.items.length, 0))],
+    ["Quick-check answers", answered ? `${answered} (${Math.round(100 * correct / answered)}% correct)` : "0"],
+    ["Points in the summary", String(T.summary.length)],
+    ["Lines captured", String(T.lines.filter(l => !l[3]).length)]
+  ];
+  if (T.pretend && T.src === "example") rows.push(["Note", "Example session: includes made-up learners' questions and answers"]);
+  return rows;
 }
 /* printable version of the notes: used for "Save as PDF" */
 function sessionNotesHtml(){
@@ -535,6 +640,8 @@ thead{display:table-header-group}tr{break-inside:avoid}
 th{background:#e9eef5}.right{font-weight:bold;color:#2f7d3b}.t{color:#4a5873;font-family:Consolas,monospace;white-space:nowrap}</style></head><body>
 <h1>${esc(T.title)}</h1>
 <p class="meta">Session notes from Seminar Companion · ${esc(when)} · code ${esc(T.code)}</p>
+${sec("At a glance", `<table>${N.stats.map(([k,v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`)}
+${N.feedback ? sec("Learner feedback", N.feedback.n ? `<p>${N.feedback.n} ${N.feedback.n === 1 ? "response" : "responses"}.</p>${N.feedback.questions.map(([q, opts], qi) => `<p><b>${esc(q)}</b></p><table>${opts.map((o, oi) => `<tr><td>${esc(o)}</td><td>${N.feedback.counts[qi][oi]}</td></tr>`).join("")}</table>`).join("")}${N.feedback.comments.length ? `<p><b>Comments</b></p><ul>${N.feedback.comments.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}` : "<p>Feedback was requested but no one responded.</p>") : ""}
 ${sec("What we covered", T.summary.length ? `<ol>${T.summary.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : "<p>No points were pinned.</p>")}
 ${termKeys.length ? sec("Key terms", `<ul>${termKeys.map(t => `<li><b>${esc(t)}</b>${T.terms[t] ? ": " + esc(T.terms[t]) : ""}</li>`).join("")}</ul>`) : ""}
 ${sec("Learners' questions", groupsAll.length ? `<table><tr><th>Question</th><th>Asked</th><th>Outcome</th></tr>${groupsAll.map(g => `<tr><td>${esc(g.items[0].text)}${g.items.length > 1 ? `<br><small>Also: ${g.items.slice(1).map(x => "“" + esc(x.text) + "”").join("; ")}</small>` : ""}</td><td>${g.items.length}×</td><td>${statusWord[g.status] || ""}</td></tr>`).join("")}</table>` : "<p>No questions were asked.</p>")}
@@ -649,6 +756,7 @@ function renderLearner(){
   const sum = S.summary || [];
   $("sSummary").innerHTML = sum.length ? sum.map(s => `<li>${esc(s)}</li>`).join("") : `<li class="note bare">Nothing yet.</li>`;
   $("replies").innerHTML = L.replies.map(r => `<div class="reply"><b>${esc(r.ask)}</b><span>${esc(r.text)}</span>${r.quote ? `<q>${esc(r.quote)}</q>` : ""}</div>`).join("");
+  renderLearnerFeedback();
   const c = S.check, box = $("sCheck");
   if (!c){ box.innerHTML = ""; return; }
   const done = c.items.filter((_,qi) => L.mine[c.seq + ":" + qi] !== undefined).length;
@@ -665,6 +773,34 @@ function renderLearner(){
     const { error } = await sb.from("answers").insert({ session_id: L.id, check_seq: c.seq, q_index: qi, option: oi, learner: L.lid });
     if (error && !/duplicate/i.test(error.message)) toast("Your answer didn't send: " + error.message);
   });
+}
+/* ---- end-of-session feedback (anonymous; sent as a question row the tutor's queue ignores) ---- */
+let fbDraft = { a: [], c: "" };
+function renderLearnerFeedback(force){
+  const f = L.S.feedback, box = $("sFeedback");
+  if (!f || !f.open){ box.innerHTML = ""; box.dataset.seq = ""; return; }
+  const key = "sc:fb:" + L.id + ":" + f.seq;
+  if (ls.get(key) || L.fbSent === key){ box.innerHTML = `<div class="fbCard"><b>Thanks for your feedback.</b></div>`; box.dataset.seq = "done" + f.seq; return; }
+  // live updates arrive every second; leave the card alone so typing isn't interrupted
+  if (!force && box.dataset.seq === String(f.seq)) return;
+  box.dataset.seq = String(f.seq);
+  if (box.querySelector("textarea")) fbDraft.c = box.querySelector("textarea").value;
+  box.innerHTML = `<div class="fbCard"><h2>Quick feedback · anonymous</h2>
+    ${FB_Q.map(([q, opts], qi) => `<div class="checkQ"><p><b>${esc(q)}</b></p><div class="opts">${opts.map((o, oi) =>
+      `<button type="button" data-fq="${qi}" data-fo="${oi}" aria-pressed="${fbDraft.a[qi] === oi}">${esc(o)}</button>`).join("")}</div></div>`).join("")}
+    <label for="fbC"><b>What would make it better?</b> (optional)</label>
+    <textarea id="fbC" maxlength="250">${esc(fbDraft.c)}</textarea>
+    <div class="actions"><button type="button" class="btn primary" id="fbSend">Send feedback</button><span class="note" id="fbErr"></span></div></div>`;
+  box.querySelectorAll("[data-fq]").forEach(b => b.onclick = () => { fbDraft.a[+b.dataset.fq] = +b.dataset.fo; fbDraft.c = $("fbC").value; renderLearnerFeedback(true); });
+  $("fbC").oninput = e => { fbDraft.c = e.target.value; };
+  $("fbSend").onclick = async () => {
+    if (fbDraft.a[0] === undefined || fbDraft.a[1] === undefined){ $("fbErr").textContent = "Pick an answer for both questions first."; return; }
+    $("fbSend").disabled = true;
+    const text = JSON.stringify({ a: [fbDraft.a[0], fbDraft.a[1]], c: ($("fbC").value || "").trim().slice(0, 250) });
+    const { error } = await sb.from("questions").insert({ session_id: L.id, text, who: "fb" + f.seq, cluster: FB });
+    if (error){ $("fbSend").disabled = false; $("fbErr").textContent = "That didn't send. Check your connection and try again."; return; }
+    ls.set(key, "1"); L.fbSent = key; fbDraft = { a: [], c: "" }; renderLearnerFeedback(true);
+  };
 }
 $("anon").onchange = e => { $("nameRow").hidden = e.target.checked; };
 $("nameIn").value = ls.get("sc:name") || "";

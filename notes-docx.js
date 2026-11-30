@@ -29,6 +29,24 @@ function documentXml(d){
   let b = para(run(d.title), "Title")
         + para(run(`Session notes from Seminar Companion · ${d.when} · code ${d.code}`), "Meta");
 
+  if (d.stats && d.stats.length){
+    b += heading("At a glance");
+    b += table([6638, 3000], ["Measure", "Figure"], d.stats.map(([k, v]) => [run(k), run(v)]));
+  }
+  if (d.feedback){
+    b += heading("Learner feedback");
+    if (!d.feedback.n) b += para(run("Feedback was requested but no one responded."));
+    else {
+      b += para(run(`${d.feedback.n} ${d.feedback.n === 1 ? "response" : "responses"}.`));
+      b += d.feedback.questions.map(([q, opts], qi) => para(run(q, { b: true }), "KeepNext")
+        + table([7638, 2000], ["Answer", "Learners"], opts.map((o, oi) => [run(o), run(String(d.feedback.counts[qi][oi]))]))).join("");
+      if (d.feedback.comments.length){
+        b += para(run("Comments", { b: true }), "KeepNext");
+        b += d.feedback.comments.map(c => para(run("•") + tab + run(c), "ListItem")).join("");
+      }
+    }
+  }
+
   b += heading("What we covered");
   b += d.summary.length
     ? d.summary.map((s, k) => para(run(`${k + 1}.`, { b: true }) + tab + run(s), "ListItem")).join("")

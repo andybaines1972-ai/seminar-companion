@@ -108,6 +108,16 @@ function buildFromTranscript(lines, name){
   return { topic:name, lines, terms, checkpoints, incoming:[], checks };
 }
 
+/* ---------- QR code for the join link (vendor/qrcode.js, MIT) ---------- */
+function qrSvg(text){
+  if (typeof window.qrcode !== "function") return "";
+  const q = window.qrcode(0, "M"); q.addData(text); q.make();
+  const n = q.getModuleCount(), m = 4, N = n + m * 2;
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${N} ${N}" role="img" aria-label="QR code that opens this session" shape-rendering="crispEdges"><rect width="${N}" height="${N}" fill="#fff"/><path d="${d}" fill="#182341"/></svg>`;
+}
+
 /* ---------- presence (who's online) ---------- */
 function joinPresence(code, key, role, onCount){
   const ch = sb.channel("presence-" + code, { config: { presence: { key } } });
@@ -148,9 +158,14 @@ function startTutor(s){
         status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now() };
   show("tutorView");
   $("tTitle").textContent = T.title;
+  const joinUrl = SITE + "?join=" + T.code, joinShort = joinUrl.replace(/^https?:\/\//,"");
   $("codeBig").textContent = T.code;
-  $("joinLink").textContent = SITE.replace(/^https?:\/\//,"") + "?join=" + T.code;
-  $("learnerLink").href = SITE + "?join=" + T.code;
+  $("joinLink").textContent = joinShort;
+  $("learnerLink").href = joinUrl;
+  $("qrSmall").innerHTML = qrSvg(joinUrl);
+  $("qrHuge").innerHTML = qrSvg(joinUrl);
+  $("codeHuge").textContent = T.code;
+  $("linkHuge").textContent = joinShort;
   joinPresence(T.code, "tutor", "tutor", n => { $("online").textContent = n + (n === 1 ? " learner" : " learners") + " connected"; });
   sb.channel("tutor-" + T.id)
     .on("postgres_changes", { event: "*", schema: "public", table: "questions", filter: "session_id=eq." + T.id }, p => {
@@ -288,11 +303,32 @@ $("upload").addEventListener("change", e => {
 });
 $("speed").onchange = () => { if (T.timer){ clearInterval(T.timer); T.timer = setInterval(tick, +$("speed").value); } };
 $("pretend").onchange = e => { T.pretend = e.target.checked; };
+/* End needs two clicks within 3 seconds; once ended, the same button reopens the session */
+let endTimer = null;
+function renderEndBtn(){
+  const b = $("endBtn"), ended = T.status === "ended", confirming = b.dataset.confirm === "1";
+  b.className = "btn " + (ended ? "reopen" : "danger" + (confirming ? " confirm" : ""));
+  b.textContent = ended ? "Reopen session" : confirming ? "Click again to end" : "End session";
+}
 $("endBtn").onclick = () => {
-  if ($("endBtn").dataset.confirm !== "1"){ $("endBtn").dataset.confirm = "1"; $("endBtn").textContent = "Click again to end"; setTimeout(() => { $("endBtn").dataset.confirm = ""; $("endBtn").textContent = "End session"; }, 3000); return; }
+  const b = $("endBtn");
+  if (T.status === "ended"){
+    T.status = "ready"; renderTutor(); push();
+    toast("Session reopened with the same code. Start your microphone or a feed when you're ready.");
+    return;
+  }
+  if (b.dataset.confirm !== "1"){
+    b.dataset.confirm = "1"; renderEndBtn();
+    clearTimeout(endTimer); endTimer = setTimeout(() => { b.dataset.confirm = ""; renderEndBtn(); }, 3000);
+    return;
+  }
+  clearTimeout(endTimer); b.dataset.confirm = "";
   stopFeed(true); T.status = "ended"; renderTutor(); push();
+  toast("Session ended. Learners see \"Session ended\". Press Reopen session if you need it again.");
 };
 $("copyLink").onclick = () => copy(SITE + "?join=" + T.code);
+$("qrShow").onclick = () => { const d = $("qrDlg"); if (d.showModal) d.showModal(); else d.setAttribute("open", ""); };
+$("qrDlg").addEventListener("click", e => { if (e.target === $("qrDlg")) $("qrDlg").close(); });
 $("clearRoom").onclick = () => { T.room = null; renderTutor(); push(); };
 
 /* ---- questions ---- */
@@ -354,9 +390,11 @@ function renderTutor(){
   $("pretendRow").hidden = T.src !== "example";
   $("speedRow").hidden = !(T.src === "example" || T.src === "file");
   $("roomNow").innerHTML = T.room ? `<span>${esc(T.room.text)}</span>` : `<span class="note">Nothing yet. Use "Put to the room" in the queue.</span>`;
+  $("roomNow").classList.toggle("on", !!T.room);
   $("clearRoom").hidden = !T.room;
   $("progress").style.width = SRC ? (100 * T.i / SRC.lines.length) + "%" : (T.micOn ? "100%" : "0%");
   $("feedName").textContent = T.src === "mic" ? "Your microphone" : T.src === "example" ? "Week 8 example" : T.src === "file" ? "Loaded transcript" : "No feed yet";
+  renderEndBtn();
 
   renderTranscript();
   const sum = $("summary");
@@ -471,19 +509,30 @@ function computeTally(c, answers){
   answers.forEach(a => { const k = a.learner + ":" + a.q_index; if (seen.has(k) || !tally[a.q_index]) return; seen.add(k); tally[a.q_index][a.option]++; });
   return tally;
 }
+function notesData(){
+  return {
+    title: T.title, code: T.code, offset: T.offset || 0, summary: T.summary, terms: T.terms,
+    when: new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }),
+    lines: T.lines.filter(l => !l[3]),
+    checks: [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])],
+    groups: groups().sort((a,b) => b.items.length - a.items.length)
+  };
+}
+/* printable version of the notes: used for "Save as PDF" */
 function sessionNotesHtml(){
-  const when = new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
-  const lines = T.lines.filter(l => !l[3]);
-  const checks = [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])];
-  const groupsAll = groups().sort((a,b) => b.items.length - a.items.length);
+  const N = notesData();
+  const when = N.when, lines = N.lines, checks = N.checks, groupsAll = N.groups;
   const termKeys = Object.keys(T.terms);
   const sec = (h, body) => `<h2>${h}</h2>${body}`;
   const statusWord = { waiting: "Not yet answered", room: "Put to the room", answered: "Answered" };
   return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>${esc(T.title)}: session notes</title>
-<style>body{font-family:Calibri,Arial,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:#14232b;line-height:1.5}
-h1{font-size:1.6em;margin:0 0 4px}h2{font-size:1.2em;margin:28px 0 8px;border-bottom:1px solid #cdd7db;padding-bottom:4px;color:#0f6e73}
-.meta{color:#56676f}table{border-collapse:collapse;width:100%;margin:6px 0 14px}td,th{border:1px solid #cdd7db;padding:4px 8px;text-align:left;vertical-align:top}
-th{background:#eef2f3}.right{font-weight:bold;color:#2f7d3b}.t{color:#56676f;font-family:Consolas,monospace;white-space:nowrap}</style></head><body>
+<style>@page{size:A4;margin:18mm}
+body{font-family:Calibri,Arial,sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:#182341;line-height:1.5;font-size:11pt}
+@media print{body{margin:0;padding:0;max-width:none}}
+h1{font-size:1.7em;margin:0 0 4px}h2{font-size:1.25em;margin:26px 0 8px;border-bottom:3px solid #fece35;padding-bottom:4px;color:#182341;break-after:avoid}
+.meta{color:#4a5873}table{border-collapse:collapse;width:100%;margin:6px 0 14px}td,th{border:1px solid #c9d0de;padding:4px 8px;text-align:left;vertical-align:top}
+thead{display:table-header-group}tr{break-inside:avoid}
+th{background:#e9eef5}.right{font-weight:bold;color:#2f7d3b}.t{color:#4a5873;font-family:Consolas,monospace;white-space:nowrap}</style></head><body>
 <h1>${esc(T.title)}</h1>
 <p class="meta">Session notes from Seminar Companion · ${esc(when)} · code ${esc(T.code)}</p>
 ${sec("What we covered", T.summary.length ? `<ol>${T.summary.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : "<p>No points were pinned.</p>")}
@@ -496,15 +545,33 @@ ${sec("Quick checks", checks.length ? checks.map(c => c.items.map((it,qi) => {
 ${sec("Transcript", lines.length ? `${T.offset ? `<p class="meta">The first ${T.offset} lines were before the tutor page was last refreshed and aren't included.</p>` : ""}<table>${lines.map(l => `<tr><td class="t">${esc(l[0] || "")}</td><td>${esc(l[2])}</td></tr>`).join("")}</table>` : "<p>Nothing was captured.</p>")}
 </body></html>`;
 }
-$("notesBtn").onclick = () => {
-  const blob = new Blob([sessionNotesHtml()], { type: "text/html" });
-  const a = document.createElement("a");
+function notesFileName(ext){
   const safe = T.title.replace(/[^\w\- ]+/g, "").trim().slice(0,60) || "Session";
-  a.href = URL.createObjectURL(blob);
-  a.download = `${safe} - session notes ${new Date().toISOString().slice(0,10)}.html`;
+  return `${safe} - session notes ${new Date().toISOString().slice(0,10)}.${ext}`;
+}
+$("notesWord").onclick = () => {
+  if (!window.NotesDocx){ toast("The Word export didn't load. Reload the page and try again."); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(window.NotesDocx.build(notesData()));
+  a.download = notesFileName("docx");
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  toast("Session notes downloaded. Open the file in Word or a browser.");
+  toast("Word file downloaded.");
+};
+/* PDF: print the notes from a hidden frame; the browser's print window offers "Save as PDF" */
+$("notesPdf").onclick = () => {
+  const f = document.createElement("iframe");
+  f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  f.onload = () => {
+    const w = f.contentWindow;
+    w.onafterprint = () => setTimeout(() => f.remove(), 500);
+    setTimeout(() => { try { w.focus(); w.print(); } catch { toast("Printing didn't start. Use Download Word file instead."); } }, 100);
+    setTimeout(() => f.remove(), 120000);
+  };
+  f.srcdoc = sessionNotesHtml();
+  document.body.appendChild(f);
+  toast("In the print window, choose \"Save as PDF\" as the printer.");
 };
 
 /* =========================================================
@@ -529,6 +596,7 @@ async function joinSession(raw){
   L = { id: data.id, code, title: data.title, S: data.state || {}, mine: {}, replies: [], lid: learnerId(), hist: [], feed: null };
   mergeLines();
   history.replaceState(null, "", "?join=" + code);
+  applyRead();
   show("learnerView");
   $("lTitle").textContent = L.title;
   sb.channel("learner-" + L.id)
@@ -622,6 +690,76 @@ $("askBtn").onclick = async () => {
   if (ok){ L.replies.unshift({ ask: t, text: "Sent to your tutor. Similar questions are grouped, so the most-asked ones get picked up first.", quote: null }); $("askText").value = ""; }
   renderLearner(); $("replies").scrollIntoView({ block: "nearest" });
 };
+
+/* ---------- reading options (learner only, saved on this device) ---------- */
+const READ_DEFAULT = { bg: "auto", font: "figtree", size: "s", sp: "normal" };
+const READ_BG = [["auto","Device","linear-gradient(135deg,#ffffff 50%,#182341 50%)"],["white","White","#ffffff"],["cream","Cream","#fbf5e6"],
+  ["yellow","Yellow","#fff7cc"],["blue","Blue","#e6f0fa"],["lilac","Lilac","#f0ebf8"],["dark","Dark","#182341"]];
+const READ_FONT = [["figtree","Figtree (standard)","Figtree,system-ui,sans-serif"],["lexend","Lexend","Lexend,system-ui,sans-serif"],
+  ["atkinson","Atkinson Hyperlegible","'Atkinson Hyperlegible',system-ui,sans-serif"],["verdana","Verdana","Verdana,'DejaVu Sans',Tahoma,sans-serif"],
+  ["od","OpenDyslexic","OpenDyslexic,sans-serif"]];
+const READ_SIZE = [["s","Standard text size","1rem"],["m","Medium text size","1.15rem"],["l","Large text size","1.3rem"],["xl","Extra large text size","1.45rem"]];
+const READ_SP = [["normal","Normal spacing","Normal","0"],["wide","Wide spacing","Wide",".12em"]];
+const READ_PRESETS = [
+  ["Standard", "Device colours · Figtree", {}],
+  ["Dyslexia-friendly", "Cream · Lexend · wide", { bg: "cream", font: "lexend", size: "m", sp: "wide" }],
+  ["Low glare", "Dark · Atkinson", { bg: "dark", font: "atkinson", size: "m" }],
+  ["Large print", "Blue · Atkinson · XL", { bg: "blue", font: "atkinson", size: "xl" }]
+];
+let RP = { ...READ_DEFAULT };
+try { RP = { ...READ_DEFAULT, ...JSON.parse(ls.get("sc:read") || "{}") }; } catch {}
+function loadReadFonts(){
+  if ($("readFonts")) return;
+  const l = document.createElement("link");
+  l.id = "readFonts"; l.rel = "stylesheet";
+  l.href = "https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap";
+  document.head.appendChild(l);
+}
+function applyRead(){
+  const r = document.documentElement;
+  [["data-rbg","bg"],["data-rfont","font"],["data-rsize","size"],["data-rsp","sp"]].forEach(([attr, k]) => {
+    if (RP[k] && RP[k] !== READ_DEFAULT[k]) r.setAttribute(attr, RP[k]); else r.removeAttribute(attr);
+  });
+  if (RP.font === "lexend" || RP.font === "atkinson") loadReadFonts();
+}
+const samePrefs = (a, b) => Object.keys(READ_DEFAULT).every(k => (a[k] ?? READ_DEFAULT[k]) === (b[k] ?? READ_DEFAULT[k]));
+function buildRead(){
+  $("rPresets").innerHTML = READ_PRESETS.map(([n, sub], k) => `<button type="button" class="optBtn" data-preset="${k}">${esc(n)}<small>${esc(sub)}</small></button>`).join("");
+  $("rBg").innerHTML = READ_BG.map(([v, n, sw]) => `<button type="button" class="swBtn" data-bg="${v}"><i style="background:${sw}" aria-hidden="true"></i>${esc(n)}</button>`).join("");
+  $("rFont").innerHTML = READ_FONT.map(([v, n, stack]) => `<button type="button" class="optBtn fontBtn" data-font="${v}"><span class="aa" style="font-family:${stack}" aria-hidden="true">Aa</span><span class="fn">${esc(n)}</span></button>`).join("");
+  $("rSize").innerHTML = READ_SIZE.map(([v, n, fs]) => `<button type="button" class="segBtn" data-size="${v}" aria-label="${n}" style="font-size:${fs}">A</button>`).join("");
+  $("rSp").innerHTML = READ_SP.map(([v, n, label, ls2]) => `<button type="button" class="segBtn" data-sp="${v}" aria-label="${n}" style="letter-spacing:${ls2}">${label}</button>`).join("");
+}
+function syncRead(){
+  const f = $("readForm");
+  f.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", samePrefs(RP, READ_PRESETS[+b.dataset.preset][2])));
+  f.querySelectorAll("[data-bg]").forEach(b => b.setAttribute("aria-pressed", RP.bg === b.dataset.bg));
+  f.querySelectorAll("[data-font]").forEach(b => b.setAttribute("aria-pressed", RP.font === b.dataset.font));
+  f.querySelectorAll("[data-size]").forEach(b => b.setAttribute("aria-pressed", RP.size === b.dataset.size));
+  f.querySelectorAll("[data-sp]").forEach(b => b.setAttribute("aria-pressed", RP.sp === b.dataset.sp));
+}
+function saveRead(p){
+  RP = { ...READ_DEFAULT, ...p };
+  ls.set("sc:read", JSON.stringify(RP));
+  applyRead(); syncRead();
+}
+$("readBtn").onclick = () => {
+  loadReadFonts();                       // so the font previews show in their own fonts
+  if (!$("rBg").children.length) buildRead();
+  syncRead();
+  const d = $("readDlg"); if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+};
+$("readDlg").addEventListener("click", e => { if (e.target === $("readDlg")) $("readDlg").close(); });
+$("readForm").addEventListener("click", e => {
+  const b = e.target.closest("button[data-preset],button[data-bg],button[data-font],button[data-size],button[data-sp]");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.preset !== undefined) saveRead(READ_PRESETS[+d.preset][2]);
+  else if (d.bg) saveRead({ ...RP, bg: d.bg });
+  else if (d.font) saveRead({ ...RP, font: d.font });
+  else if (d.size) saveRead({ ...RP, size: d.size });
+  else if (d.sp) saveRead({ ...RP, sp: d.sp });
+});
 
 /* =========================================================
    ROUTING

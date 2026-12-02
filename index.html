@@ -292,6 +292,30 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
   .panel{max-height:440px}
   .panel.feed{height:440px}
 }
+/* Simple mode: the tutor sees one line of echo, not the full transcript */
+.modeSw{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600;cursor:pointer}
+.modeSw input{width:18px;height:18px;accent-color:var(--signal)}
+.simple .tutor{grid-template-rows:auto minmax(150px,1fr) auto}
+.simple .panel.feed{grid-row:auto;grid-column:1/-1;padding:10px 16px}
+.simple .panel.feed .transcript .line:not(.latest):not(.interim){display:none}
+.simple .panel.feed .transcript .empty{padding:6px}
+.simple .panel.feed .transcript{overflow:hidden}
+.simple .advOnly{display:none !important}
+.simpleOnly{display:none}
+.simple .simpleOnly{display:inline}
+.summary .auto{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.65;margin-right:4px}
+.capDot{font-size:.75rem;color:var(--muted)}
+.sayThis{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;background:var(--signal-soft);border:2px solid var(--signal);border-radius:12px;padding:10px 16px;color:var(--ink)}
+.sayThis p{margin:4px 0 0;font-size:1rem;font-style:italic;max-width:90ch}
+.sayThis .wdBtns{display:flex;gap:8px;margin-left:auto}
+.privacyLine{font-size:.8rem;color:var(--ink);background:var(--gold-soft);border-radius:10px;padding:8px 10px}
+dialog.prepDlg{border:0;border-radius:20px;padding:0;width:min(720px,calc(100% - 24px));max-height:92vh;background:var(--surface);color:var(--ink);box-shadow:0 16px 48px rgba(14,20,38,.35)}
+dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
+.prepDlg form{display:flex;flex-direction:column;gap:8px;padding:20px 22px}
+.prepDlg label{font-weight:700;font-size:.88rem;margin-top:6px}
+.prepDlg textarea{font-size:.88rem;min-height:110px}
+.prepDlg #prepChecks{min-height:170px}
+.prepCount{font-size:.8rem;color:var(--muted)}
 @media (max-width:760px){.tutor{grid-template-columns:minmax(0,1fr)}.panel.feed{grid-row:auto}}
 @media (max-width:600px){.learner{border-radius:14px}}
 </style>
@@ -317,13 +341,16 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
       <h3>Start a session (tutor)</h3>
       <label for="titleIn">Session title</label>
       <input id="titleIn" maxlength="120" placeholder="e.g. Week 9 MA: Theories of change">
-      <button class="btn primary" id="startBtn">Start session</button>
+      <button class="btn" type="button" id="prepLanding">1. Prepare key terms and quick checks</button>
+      <span class="note prepCount" id="prepLandingCount">Do this before you teach, so nothing needs typing mid-session.</span>
+      <button class="btn primary" id="startBtn">2. Start session</button>
       <p class="msg" id="startMsg" hidden></p>
       <ol class="steps">
-        <li>Show the QR code or share the code in the Teams chat.</li>
-        <li>Use your microphone (Edge or Chrome) or play the Week 8 example.</li>
-        <li>Pin lines to the summary, answer the queue, release quick checks.</li>
+        <li>Show the QR code, then read out the privacy line the app gives you.</li>
+        <li>Use your microphone (Edge or Chrome) and teach. Say "captions off" for an aside, "captions on" to carry on.</li>
+        <li>At each natural break: hands off the keyboard, 60 seconds on the question queue, release a quick check.</li>
       </ol>
+      <p class="privacyLine"><b>Privacy:</b> no sign-in, no audio is recorded or kept, questions can be anonymous, and each session is deleted automatically, normally within a day.</p>
     </div>
   </div>
 </main>
@@ -335,9 +362,11 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
       <h1>Seminar Companion</h1>
       <span class="note" id="tTitle"></span>
       <span class="live" id="tStatusWrap"><span class="dot"></span><span id="tStatus">Ready</span></span>
-      <button class="btn pauseBtn" id="pauseBtn" hidden>Pause captions</button>
+      <button class="btn pauseBtn" id="pauseBtn" hidden title="Or just say &quot;captions off&quot; and &quot;captions on&quot;">Pause captions</button>
+      <span class="capDot" id="capDot" hidden></span>
     </div>
     <div class="topR">
+      <label class="modeSw" title="Simple mode: one line of echo, summary points added for you, quiet caption recovery. Untick for the full console."><input type="checkbox" id="simpleSw"> Simple mode</label>
       <span id="sync">Connecting…</span>
       <button class="btn danger" id="endBtn">End session</button>
     </div>
@@ -346,10 +375,15 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
     <b>Captions may have stopped.</b> <span id="wdMsg">No speech has been heard for over a minute.</span>
     <span class="wdBtns"><button class="btn primary" id="wdRestart">Restart captions</button><button class="btn" id="wdDismiss">I'm just quiet</button></span>
   </div>
+  <div class="sayThis" id="sayThis" hidden>
+    <div><b>Say this at the start</b> <span class="note">so learners know it's safe to ask</span>
+      <p id="sayText"></p></div>
+    <span class="wdBtns"><button class="btn" id="sayCopy">Copy for the Teams chat</button><button class="btn primary" id="sayDone">Done</button></span>
+  </div>
   <div class="stage">
     <section class="tutor" aria-label="Tutor console">
       <div class="panel feed">
-        <div class="paneLabel"><h3>Live echo</h3><span>Pin a line to add it to the summary</span></div>
+        <div class="paneLabel"><h3>Live echo</h3><span class="advOnly">Pin a line to add it to the summary</span><span class="simpleOnly">Latest line only. Learners see the full transcript.</span></div>
         <div class="transcript" id="transcript"></div>
       </div>
       <div class="panel sumP">
@@ -359,12 +393,12 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
           <ol class="summary" id="summary"></ol>
           <h2>Key terms so far</h2>
           <div class="terms" id="terms"></div>
-          <form class="termForm" id="termForm">
+          <form class="termForm advOnly" id="termForm">
             <input id="termIn" maxlength="40" placeholder="Term" aria-label="Key term">
             <input id="defIn" maxlength="160" placeholder="What it means, in plain words" aria-label="Plain-English meaning">
             <button class="btn" type="submit">Add term</button>
           </form>
-          <span class="note">Learners who tap Clarify get this meaning.</span>
+          <span class="note">Learners who tap Clarify get this meaning. Add terms before the session with Prepare.</span>
         </div>
       </div>
       <div class="panel">
@@ -372,7 +406,7 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
         <div class="queue" id="queue"></div>
       </div>
       <div class="panel checkP">
-        <div class="paneLabel"><h3>Quick check</h3><span>Learners see one when you release it</span></div>
+        <div class="paneLabel"><h3>Quick check</h3><span>Release one at the end of a section to see what's understood before you move on</span></div>
         <div id="checkTutor"></div>
       </div>
     </section>
@@ -406,6 +440,11 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
           <select id="speed"><option value="4000">1×</option><option value="1600" selected>2.5×</option><option value="600">6×</option></select>
         </div>
         <label class="note row" id="pretendRow" hidden><input type="checkbox" id="pretend" checked> Add example learners' questions and answers</label>
+      </section>
+      <section>
+        <h2>Prepare</h2>
+        <button class="btn" id="prepBtn">Key terms and quick checks</button>
+        <span class="note prepCount" id="prepCount">Nothing prepared yet. Best done before you teach.</span>
       </section>
       <section>
         <h2>Question to the room</h2>
@@ -491,6 +530,20 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
     </form>
   </dialog>
 </div>
+
+<dialog class="prepDlg" id="prepDlg" aria-labelledby="prepTitle">
+  <form method="dialog" id="prepForm">
+    <h3 id="prepTitle">Prepare before the session</h3>
+    <p class="note">Type these before you teach, so you don't have to type anything while you're speaking. They're saved on this computer.</p>
+    <label for="prepTerms">Key terms: one per line, the term, a colon, then what it means in plain words</label>
+    <textarea id="prepTerms" spellcheck="true" placeholder="distributed learning: learning spread across people, tools and places, not only the classroom&#10;theory of change: a step-by-step account of how your actions should lead to the outcome you want"></textarea>
+    <label for="prepChecks">Quick checks</label>
+    <textarea id="prepChecks" spellcheck="true" placeholder="Which idea did Illich use to describe learning outside school?&#10;* Learning webs&#10;- Flipped learning&#10;- Mastery learning&#10;&#10;What does a theory of change start from?&#10;* The outcome you want&#10;- The tools you have&#10;&#10;---&#10;&#10;Next check: its first question goes here&#10;* Correct option&#10;- Wrong option"></textarea>
+    <span class="note">Put the question on the first line, then the options: start the correct one with * and the others with -. Leave a blank line between questions. Put a line with --- between checks you'll release at different points.</span>
+    <p class="msg" id="prepMsg" hidden></p>
+    <div class="actions"><button class="btn primary" type="button" id="prepSave">Save</button><button class="btn" value="cancel">Cancel</button></div>
+  </form>
+</dialog>
 
 <div class="toast" id="toast" role="status" hidden></div>
 

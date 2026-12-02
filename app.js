@@ -130,6 +130,85 @@ function joinPresence(code, key, role, onCount){
   return ch;
 }
 
+/* ---------- Prepare: key terms and quick checks typed before the session ----------
+   Saved in this browser only (never in the shared state, so learners can't see the answers early). */
+const PREP_DRAFT = "sc:prep";
+const prepKey = () => T ? "sc:prep:" + T.code : PREP_DRAFT;
+function loadPrep(key){
+  try { const p = JSON.parse(ls.get(key) || "null"); if (p) return { terms: p.terms || "", checks: p.checks || "" }; } catch {}
+  return { terms: "", checks: "" };
+}
+function parseTerms(txt){
+  const terms = {}, bad = [];
+  String(txt).split("\n").map(s => s.trim()).filter(Boolean).forEach(l => {
+    const m = l.match(/^(.{1,40}?)\s*[:–—]\s*(.+)$/) || l.match(/^(.{1,40}?)\s+-\s+(.+)$/);
+    if (m) terms[m[1].trim().toLowerCase()] = m[2].trim().slice(0,160); else bad.push(l);
+  });
+  return { terms, bad };
+}
+function parseChecks(txt){
+  const sets = [], errs = [];
+  ("\n" + String(txt).replace(/\r/g,"") + "\n").split(/\n[ \t]*-{3,}[ \t]*(?=\n)/).forEach(chunk => {
+    const items = [];
+    chunk.split(/\n[ \t]*\n/).map(b => b.trim()).filter(Boolean).forEach(b => {
+      const rows = b.split("\n").map(s => s.trim()).filter(Boolean);
+      const q = rows[0].replace(/^(q(uestion)?\s*\d*\s*[:.)]|\d+\s*[.)])\s*/i, "");
+      const opts = rows.slice(1).filter(r => /^[*\-•]/.test(r));
+      const right = opts.filter(r => r.startsWith("*")).length;
+      if (opts.length < 2 || right !== 1){ errs.push(`“${q.slice(0,50)}” needs at least two options, with exactly one starting with *.`); return; }
+      items.push({ q: q.slice(0,200), o: opts.slice(0,6).map(r => r.replace(/^[*\-•]\s*/, "").slice(0,100)), a: opts.findIndex(r => r.startsWith("*")) });
+    });
+    if (items.length) sets.push(items);
+  });
+  return { sets, errs };
+}
+function prepSummary(p){
+  const t = Object.keys(parseTerms(p.terms).terms).length, s = parseChecks(p.checks).sets, qn = s.reduce((n,x) => n + x.length, 0);
+  if (!t && !qn) return "";
+  return `${t} key ${t === 1 ? "term" : "terms"} · ${s.length} quick ${s.length === 1 ? "check" : "checks"} (${qn} ${qn === 1 ? "question" : "questions"})`;
+}
+function openPrep(){
+  const p = loadPrep(prepKey());
+  $("prepTerms").value = p.terms; $("prepChecks").value = p.checks; $("prepMsg").hidden = true;
+  const d = $("prepDlg"); if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+}
+$("prepSave").onclick = () => {
+  const p = { terms: $("prepTerms").value, checks: $("prepChecks").value };
+  const tt = parseTerms(p.terms), cc = parseChecks(p.checks);
+  const errs = [...tt.bad.map(l => `“${l.slice(0,50)}” needs a colon between the term and its meaning.`), ...cc.errs];
+  if (errs.length){ $("prepMsg").textContent = errs.slice(0,4).join(" "); $("prepMsg").hidden = false; return; }
+  ls.set(prepKey(), JSON.stringify(p));
+  if (T) ls.set(PREP_DRAFT, JSON.stringify(p));     // keep a copy for the next session too
+  $("prepDlg").close();
+  if (T) applyPrep(); else renderPrepLanding();
+  toast("Saved. " + (prepSummary(p) || "Nothing prepared."));
+};
+$("prepLanding").onclick = openPrep;
+$("prepBtn").onclick = openPrep;
+function renderPrepLanding(){
+  const s = prepSummary(loadPrep(PREP_DRAFT));
+  $("prepLandingCount").textContent = s ? "Ready: " + s + ". They'll load when you start." : "Do this before you teach, so nothing needs typing mid-session.";
+}
+renderPrepLanding();
+
+/* ---------- Simple mode (default): less for the tutor to watch while teaching ---------- */
+let SIMPLE = ls.get("sc:simple") !== "0";
+function applySimple(){ $("tutorView").classList.toggle("simple", SIMPLE); $("simpleSw").checked = SIMPLE; }
+applySimple();
+$("simpleSw").onchange = e => {
+  SIMPLE = e.target.checked; ls.set("sc:simple", SIMPLE ? "1" : "0"); applySimple();
+  if (T){
+    if (SIMPLE && T.suggest){ addAutoPoint(T.suggest); T.suggest = null; push(); }
+    if (SIMPLE && !$("watchdog").hidden && T.micOn && T.status === "live") hideWatchdog();
+    renderTutor();
+  }
+  toast(SIMPLE ? "Simple mode: one line of echo, summary points added for you." : "Full console: whole echo, you choose each summary point.");
+};
+
+/* ---------- what the tutor reads out at the start ---------- */
+const SAY = "Quick note before we start: the live captions are made by your browser's speech service (Microsoft or Google), but this app doesn't record or keep any audio. You don't need to sign in, your questions can be anonymous, and the session is deleted automatically, normally within a day. If I save the session notes, anonymous questions stay anonymous.";
+$("sayText").textContent = "“" + SAY + "”";
+
 /* =========================================================
    LANDING
    ========================================================= */
@@ -144,6 +223,7 @@ $("startBtn").onclick = async () => {
   if (error || !data || !data.length) return landingMsg("startMsg", "The session didn't start: " + (error ? error.message : "no reply") + ". Try again in a moment.");
   const r = data[0];
   ls.set("sc:tutor:" + r.code, JSON.stringify({ id: r.session_id, secret: r.secret, title }));
+  const draft = ls.get(PREP_DRAFT); if (draft) ls.set("sc:prep:" + r.code, draft);
   history.replaceState(null, "", "?tutor=" + r.code);
   startTutor({ code: r.code, id: r.session_id, secret: r.secret, title });
 };
@@ -157,7 +237,7 @@ let T = null, SRC = null;
 function startTutor(s){
   T = { ...s, src: null, lines: [], i: 0, timer: null, summary: [], terms: {}, room: null, check: null, lastSeq: 0,
         status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now(),
-        suggest: null, sugFrom: 0, lastHeard: 0, peak: 0, fb: null };
+        suggest: null, sugFrom: 0, lastHeard: 0, peak: 0, fb: null, autoPts: new Set(), hold: false, prepSets: [], prepUsed: new Set() };
   show("tutorView");
   $("tTitle").textContent = T.title;
   const joinUrl = SITE + "?join=" + T.code, joinShort = joinUrl.replace(/^https?:\/\//,"");
@@ -191,9 +271,23 @@ function startTutor(s){
       T.lastSeq = T.check ? T.check.seq : 0;
       if (T.check) sb.from("answers").select("*").eq("session_id", T.id).eq("check_seq", T.check.seq).then(({ data }) => { T.answers = data || []; renderTutorCheck(); });
     }
-    renderTutor(); push();
+    applyPrep();
   });
-  renderTutor();
+  applyPrep();
+}
+
+/* load the prepared terms (merged into the session) and quick checks (kept on this computer) */
+function applyPrep(){
+  const p = loadPrep(prepKey());
+  Object.assign(T.terms, parseTerms(p.terms).terms);
+  T.prepSets = parseChecks(p.checks).sets;
+  try { T.prepUsed = new Set(JSON.parse(ls.get("sc:prepused:" + T.code) || "[]")); } catch { T.prepUsed = new Set(); }
+  $("prepCount").textContent = prepSummary(p) ? "Loaded: " + prepSummary(p) : "Nothing prepared yet. Best done before you teach.";
+  renderTutor(); push();
+}
+function addAutoPoint(text){
+  if (T.summary.includes(text)) return;
+  T.summary.push(text); T.autoPts.add(text); T.sumJump = true;
 }
 
 /* publish shared state, at most every 700 ms */
@@ -221,8 +315,9 @@ function addLine(line, srcTerms){
   Object.keys(srcTerms || {}).forEach(t => { if (lt.includes(t) && !(t in T.terms)) T.terms[t] = srcTerms[t]; });
   if (T.src !== "example") maybeSuggest();     // the example has its own summary points
 }
-/* Suggested summary point: every 6 new lines, offer the line that best reflects the session's recurring words.
-   No AI: it picks an existing line, and nothing reaches learners until the tutor clicks Add. */
+/* Suggested summary point: every 6 new lines, pick the line that best reflects the session's recurring words.
+   No AI: it picks an existing line. Full console: nothing reaches learners until the tutor clicks Add.
+   Simple mode: it goes straight into the summary, marked "auto", and the tutor can remove it with ×. */
 function maybeSuggest(){
   if (T.suggest || T.lines.length - T.sugFrom < 6) return;
   const all = T.lines.filter(l => !l[3]);
@@ -234,12 +329,12 @@ function maybeSuggest(){
   const score = s => { const ws = [...new Set(s.toLowerCase().replace(/[^a-z\s-]/g," ").split(/\s+/).filter(w => w.length > 5 && !STOP.has(w)))];
     return ws.reduce((n, w) => n + Math.min(freq[w] || 0, 4), 0) / Math.max(1, Math.sqrt(s.length / 60)); };
   const best = win.slice().sort((a,b) => score(b[2]) - score(a[2]))[0];
-  if (score(best[2]) > 0) T.suggest = best[2];
+  if (score(best[2]) > 0){ if (SIMPLE) addAutoPoint(best[2]); else T.suggest = best[2]; }
 }
 function useSource(src, kind){
   stopFeed(false);
   SRC = src; T.src = kind; T.i = 0; T.feedId = Date.now(); T.offset = 0;
-  T.lines = []; T.summary = []; T.terms = {}; T.room = null; T.check = null; T.answers = [];
+  T.lines = []; T.summary = []; T.terms = { ...parseTerms(loadPrep(prepKey()).terms).terms }; T.room = null; T.check = null; T.answers = [];
   playFeed();
 }
 function tick(){
@@ -263,7 +358,7 @@ function playFeed(){
 function stopFeed(ended){
   clearInterval(T.timer); T.timer = null;
   if (T.micOn){ T.micOn = false; try { T.mic.stop(); } catch {} }
-  T.interim = "";
+  T.interim = ""; T.hold = false;
   if (T.status === "live") T.status = ended ? "ended" : "paused";
   renderTutor(); push();
 }
@@ -285,8 +380,18 @@ function startMic(){
       const res = e.results[k];
       if (res.isFinal){
         let txt = res[0].transcript.trim();
-        if (txt){ txt = txt[0].toUpperCase() + txt.slice(1); if (!/[.?!]$/.test(txt)) txt += "."; addLine([elapsed(), "Tutor", txt], {}); push(); if (T.suggest && !$("suggest").children.length) renderTutor(); }
-      } else interim += res[0].transcript;
+        const cmd = voiceCmd(txt);
+        if (cmd === "off"){ if (!T.hold){ setHold(true); toast("Captions off. Say \"captions on\" to carry on."); } continue; }
+        if (cmd === "on" && T.hold){ setHold(false); toast("Captions back on"); continue; }
+        if (T.hold) continue;                       // an aside: never shown or kept
+        if (txt){
+          txt = txt[0].toUpperCase() + txt.slice(1); if (!/[.?!]$/.test(txt)) txt += ".";
+          const before = T.summary.length;
+          addLine([elapsed(), "Tutor", txt], {}); push();
+          if (T.summary.length !== before) renderSummary();
+          else if (T.suggest && !$("suggest").children.length) renderSummary();
+        }
+      } else if (!T.hold) interim += res[0].transcript;
     }
     T.interim = interim; renderTranscript();
   };
@@ -299,30 +404,53 @@ function startMic(){
   };
   // the browser ends recognition after silence or a blip; restart it while captions are meant to be on
   r.onend = () => { if (T.micOn && T.mic === r) { try { r.start(); } catch { showWatchdog("The browser stopped listening."); } } };
-  T.mic = r; T.micOn = true; T.status = "live";
+  T.mic = r; T.micOn = true; T.status = T.hold ? "paused" : "live";
   try { r.start(); } catch {}
   renderTutor(); push();
 }
 
-/* ---- caption watchdog: warn the tutor when nothing has been heard for a minute ---- */
+/* ---- hands-free pause: say "captions off" before an aside, "captions on" after ----
+   Only short utterances count, so talking about captions mid-sentence doesn't trigger it. */
+function voiceCmd(t){
+  const s = String(t).toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s || s.split(" ").length > 12) return null;
+  if (/\bcaptions? (are )?(off|pause|paused|stop)\b|\bcaption s off\b|\b(pause|stop|turn off) (the )?captions?\b/.test(s)) return "off";
+  if (/\bcaptions? (are )?(on|back|resume|start)\b|\bcaption s on\b|\b(resume|restart|start|turn on) (the )?captions?\b/.test(s)) return "on";
+  return null;
+}
+function setHold(on){
+  T.hold = on; T.interim = "";
+  if (T.micOn) T.status = on ? "paused" : "live";
+  renderTutor(); push();
+}
+function restartMic(){
+  const old = T.mic; T.micOn = false; T.mic = null;
+  try { old && old.abort(); } catch {}
+  startMic();
+}
+
+/* ---- caption watchdog ----
+   Full console: warn the tutor when nothing has been heard for a minute.
+   Simple mode: quietly restart the speech service instead; only real faults (mic, network) show the bar. */
 function showWatchdog(msg){ $("wdMsg").textContent = msg; $("watchdog").hidden = false; }
 function hideWatchdog(){ $("watchdog").hidden = true; }
 setInterval(() => {
   if (!T || !T.micOn){ if (!$("watchdog").hidden) hideWatchdog(); return; }
-  if (Date.now() - T.lastHeard > 60000 && $("watchdog").hidden) showWatchdog("No speech has been heard for over a minute.");
+  if (Date.now() - T.lastHeard <= 60000) return;
+  if (SIMPLE){ T.lastHeard = Date.now(); restartMic(); }
+  else if ($("watchdog").hidden) showWatchdog("No speech has been heard for over a minute.");
 }, 5000);
-$("wdRestart").onclick = () => {
-  const old = T.mic; T.micOn = false; T.mic = null;
-  try { old && old.abort(); } catch {}
-  startMic(); toast("Captions restarted");
-};
+$("wdRestart").onclick = () => { T.hold = false; restartMic(); toast("Captions restarted"); };
 $("wdDismiss").onclick = () => { T.lastHeard = Date.now(); hideWatchdog(); };
 
-$("micBtn").onclick = () => { if (T.micOn) stopFeed(false); else startMic(); };
+$("micBtn").onclick = () => { if (T.micOn) stopFeed(false); else { T.hold = false; startMic(); } };
 $("pauseBtn").onclick = () => {
-  if (T.micOn){ stopFeed(false); toast("Captions paused. Learners see \"Captions paused\" until you resume."); }
-  else { startMic(); toast("Captions back on"); }
+  if (T.micOn && T.hold){ setHold(false); toast("Captions back on"); }
+  else if (T.micOn){ stopFeed(false); toast("Captions paused. Learners see \"Captions paused\" until you resume."); }
+  else { T.hold = false; startMic(); toast("Captions back on"); }
 };
+$("sayDone").onclick = () => { ls.set("sc:said:" + T.code, "1"); $("sayThis").hidden = true; };
+$("sayCopy").onclick = () => copy(SAY);
 $("exampleBtn").onclick = () => {
   if (T.src === "example" && SRC){ if (T.timer) stopFeed(false); else playFeed(); return; }
   useSource(window.SAMPLE, "example");
@@ -434,8 +562,12 @@ function renderTutor(){
   $("tStatus").textContent = { ready: "Ready", live: "Live", paused: T.src === "mic" ? "Captions paused" : "Paused", ended: "Ended" }[T.status];
   $("tStatusWrap").classList.toggle("playing", live);
   $("pauseBtn").hidden = T.src !== "mic" || T.status === "ended";
-  $("pauseBtn").textContent = T.micOn ? "Pause captions" : "Resume captions";
-  $("pauseBtn").classList.toggle("paused", !T.micOn);
+  const capsOn = T.micOn && !T.hold;
+  $("pauseBtn").textContent = capsOn ? "Pause captions" : "Resume captions";
+  $("pauseBtn").classList.toggle("paused", !capsOn);
+  $("capDot").hidden = !(T.micOn && T.src === "mic");
+  $("capDot").textContent = T.hold ? "Aside: nothing is captioned. Say \"captions on\" to carry on." : "Say \"captions off\" for an aside";
+  $("sayThis").hidden = T.status !== "ready" || !!ls.get("sc:said:" + T.code);
   $("micBtn").textContent = T.micOn ? "Stop microphone" : "Use my microphone";
   $("micBtn").classList.toggle("primary", !T.micOn);
   $("exampleBtn").textContent = T.src === "example" && SRC ? (T.timer ? "Pause example" : (T.i >= SRC.lines.length ? "Replay example" : "Resume example")) : "Play Week 8 example";
@@ -449,10 +581,17 @@ function renderTutor(){
   renderEndBtn();
 
   renderTranscript();
+  renderSummary();
+  renderFeedbackTutor();
+  renderQueue();
+  renderTutorCheck();
+}
+/* summary, key terms and the suggestion box (redrawn on their own as new lines arrive) */
+function renderSummary(){
   const sum = $("summary");
-  sum.innerHTML = T.summary.length ? T.summary.map((s,k) => `<li><span>${esc(s)}</span><button class="x" data-unpin="${k}" aria-label="Remove this point">×</button></li>`).join("")
-    : `<li class="note bare">Points appear here. Pin any line from the live echo to add it.</li>`;
-  sum.querySelectorAll("[data-unpin]").forEach(b => b.onclick = () => { T.summary.splice(+b.dataset.unpin, 1); renderTutor(); push(); });
+  sum.innerHTML = T.summary.length ? T.summary.map((s,k) => `<li>${T.autoPts.has(s) ? `<span class="auto" title="Added automatically. Press × to remove it.">auto</span>` : ""}<span>${esc(s)}</span><button class="x" data-unpin="${k}" aria-label="Remove this point">×</button></li>`).join("")
+    : `<li class="note bare">${SIMPLE ? "Points are added here as you teach. Press × on any you don't want." : "Points appear here. Pin any line from the live echo to add it."}</li>`;
+  sum.querySelectorAll("[data-unpin]").forEach(b => b.onclick = () => { T.autoPts.delete(T.summary[+b.dataset.unpin]); T.summary.splice(+b.dataset.unpin, 1); renderSummary(); push(); });
   $("sumCount").textContent = T.summary.length + (T.summary.length === 1 ? " point" : " points");
   const tk = Object.keys(T.terms);
   $("terms").innerHTML = tk.map(t => T.terms[t]
@@ -463,13 +602,10 @@ function renderTutor(){
   $("suggest").innerHTML = T.suggest ? `<div class="suggest"><span><b>Suggested point:</b> ${esc(T.suggest)}</span>
       <span class="actions"><button class="btn primary" id="sugAdd">Add to summary</button><button class="btn" id="sugSkip">Skip</button></span></div>` : "";
   if (T.suggest){
-    $("sugAdd").onclick = () => { T.summary.push(T.suggest); T.suggest = null; T.sumJump = true; renderTutor(); push(); toast("Added to the summary"); };
-    $("sugSkip").onclick = () => { T.suggest = null; renderTutor(); };
+    $("sugAdd").onclick = () => { T.summary.push(T.suggest); T.suggest = null; T.sumJump = true; renderSummary(); push(); toast("Added to the summary"); };
+    $("sugSkip").onclick = () => { T.suggest = null; renderSummary(); };
   }
-  renderFeedbackTutor();
   if (T.sumJump){ T.sumJump = false; const ss = $("sumScroll"); ss.scrollTop = ss.scrollHeight; }
-  renderQueue();
-  renderTutorCheck();
 }
 function renderTranscript(){
   const tr = $("transcript");
@@ -536,7 +672,7 @@ function renderQueue(){
       <span class="from">${esc([...new Set(g.items.map(x => x.who))].join(", "))}</span>
       ${g.status === "waiting" ? `<div class="actions"><button class="btn primary" data-room="${k}">Put to the room</button><button class="btn" data-done="${k}">Answered</button></div>`
         : `<span class="from">${g.status === "room" ? "Put to the room" : "Marked answered"}</span>`}
-    </div>`).join("") : `<div class="empty">Learner questions are grouped here, most-asked first.</div>`;
+    </div>`).join("") : `<div class="empty">Learner questions are grouped here, most-asked first. You don't need to watch this: at each natural break, take your hands off the keyboard and give the queue 60 seconds.</div>`;
   const list = [...waiting, ...handled];
   q.querySelectorAll("[data-room]").forEach(b => b.onclick = () => {
     const g = list[+b.dataset.room];
@@ -550,6 +686,7 @@ function renderTutorCheck(){
   const box = $("checkTutor"), c = T.check;
   if (!c){
     const ex = exampleCheck();
+    if (ownOpen && $("ownForm")) return;        // don't wipe a question the tutor is part-way through typing
     if (ownOpen){
       box.innerHTML = ownCheckForm();
       $("ownCancel").onclick = () => { ownOpen = false; renderTutorCheck(); };
@@ -564,10 +701,17 @@ function renderTutorCheck(){
       });
       return;
     }
+    const sets = T.prepSets || [], next = sets.findIndex((s,k) => !T.prepUsed.has(k));
+    const prep = next > -1 ? sets[next] : null;
     box.innerHTML = `<div class="actions">
-        ${ex ? `<button class="btn signal" id="relEx">Release example check (3 questions)</button>` : ""}
-        <button class="btn ${ex ? "" : "signal"}" id="relOwn">Write a quick question</button>
-        <span class="note">Learners answer in their panel. You see the totals here.</span></div>`;
+        ${prep ? `<button class="btn signal" id="relPrep">Release prepared check ${next + 1} of ${sets.length} (${prep.length} ${prep.length === 1 ? "question" : "questions"})</button>` : ""}
+        ${ex ? `<button class="btn ${prep ? "" : "signal"}" id="relEx">Release example check (3 questions)</button>` : ""}
+        <button class="btn ${ex || prep ? "" : "signal"}" id="relOwn">Write a quick question</button>
+        <span class="note">${prep ? "Starts: “" + esc(prep[0].q.length > 70 ? prep[0].q.slice(0,67) + "…" : prep[0].q) + "”" : sets.length ? "All your prepared checks have been released." : "Learners answer in their panel. You see the totals here."}</span></div>`;
+    if (prep) $("relPrep").onclick = () => {
+      T.prepUsed.add(next); ls.set("sc:prepused:" + T.code, JSON.stringify([...T.prepUsed]));
+      releaseCheck(prep.map(it => ({ ...it, o: [...it.o] })));
+    };
     if (ex) $("relEx").onclick = () => releaseCheck(ex.items);
     $("relOwn").onclick = () => { ownOpen = true; renderTutorCheck(); };
     return;

@@ -80,11 +80,13 @@ function documentXml(d){
       }).join("")).join("")
     : para(run("No quick checks were released."));
 
-  b += heading("Transcript");
-  if (d.lines.length){
-    if (d.offset) b += para(run(`The first ${d.offset} lines were before the tutor page was last refreshed and aren't included.`), "Meta");
-    b += table([1300, 8338], ["Time", "What was said"], d.lines.map(l => [run(l[0] || "", { c: "4A5873" }), run(l[2])]));
-  } else b += para(run("Nothing was captured."));
+  if (d.withTranscript){                       // optional: off by default, ticked under Session notes
+    b += heading("Transcript");
+    if (d.lines.length){
+      if (d.offset) b += para(run(`The first ${d.offset} lines were before the tutor page was last refreshed and aren't included.`), "Meta");
+      b += table([1300, 8338], ["Time", "What was said"], d.lines.map(l => [run(l[0] || "", { c: "4A5873" }), run(l[2])]));
+    } else b += para(run("Nothing was captured."));
+  }
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
     + `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${b}`

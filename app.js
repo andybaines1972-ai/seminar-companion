@@ -790,7 +790,7 @@ function computeTally(c, answers){
 }
 function notesData(){
   return {
-    title: T.title, code: T.code, offset: T.offset || 0, summary: T.summary, terms: T.terms,
+    title: T.title, code: T.code, offset: T.offset || 0, summary: T.summary, terms: T.terms, withTranscript: $("notesTr").checked,
     when: new Date().toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" }),
     lines: T.lines.filter(l => !l[3]),
     checks: [...T.checkLog, ...(T.check ? [{ items: T.check.items, tally: computeTally(T.check, T.answers) }] : [])],
@@ -844,9 +844,12 @@ ${sec("Quick checks", checks.length ? checks.map(c => c.items.map((it,qi) => {
     const n = c.tally[qi].reduce((a,b) => a+b, 0);
     return `<p><b>${esc(it.q)}</b> (${n} ${n === 1 ? "answer" : "answers"}${n ? ", " + Math.round(100 * c.tally[qi][it.a] / n) + "% correct" : ""})</p><table>${it.o.map((o,oi) => `<tr><td class="${oi === it.a ? "right" : ""}">${esc(o)}${oi === it.a ? " ✓" : ""}</td><td>${c.tally[qi][oi]}</td></tr>`).join("")}</table>`; }).join("")).join("")
     : "<p>No quick checks were released.</p>")}
-${sec("Transcript", lines.length ? `${T.offset ? `<p class="meta">The first ${T.offset} lines were before the tutor page was last refreshed and aren't included.</p>` : ""}<table>${lines.map(l => `<tr><td class="t">${esc(l[0] || "")}</td><td>${esc(l[2])}</td></tr>`).join("")}</table>` : "<p>Nothing was captured.</p>")}
+${!N.withTranscript ? "" : sec("Transcript", lines.length ? `${T.offset ? `<p class="meta">The first ${T.offset} lines were before the tutor page was last refreshed and aren't included.</p>` : ""}<table>${lines.map(l => `<tr><td class="t">${esc(l[0] || "")}</td><td>${esc(l[2])}</td></tr>`).join("")}</table>` : "<p>Nothing was captured.</p>")}
 </body></html>`;
 }
+/* the transcript is optional in the notes (off by default); the choice is remembered on this computer */
+$("notesTr").checked = ls.get("sc:notesTr") === "1";
+$("notesTr").onchange = e => ls.set("sc:notesTr", e.target.checked ? "1" : "0");
 function notesFileName(ext){
   const safe = T.title.replace(/[^\w\- ]+/g, "").trim().slice(0,60) || "Session";
   return `${safe} - session notes ${new Date().toISOString().slice(0,10)}.${ext}`;

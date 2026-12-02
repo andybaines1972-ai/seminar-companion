@@ -249,6 +249,8 @@ function startTutor(s){
         status: "ready", questions: [], answers: [], checkLog: [], pretend: true, mic: null, micOn: false, micStart: 0, interim: "", sumJump: false, feedId: Date.now(),
         suggest: null, sugFrom: 0, lastHeard: 0, peak: 0, fb: null, autoPts: new Set(), hold: false, prepSets: [], prepUsed: new Set() };
   show("tutorView");
+  try { RP = { ...READ_DEFAULT, ...JSON.parse(ls.get("sc:read:tutor") || "{}") }; } catch { RP = { ...READ_DEFAULT }; }
+  applyRead();
   $("tTitle").textContent = T.title;
   const joinUrl = SITE + "?join=" + T.code, joinShort = joinUrl.replace(/^https?:\/\//,"");
   $("codeBig").textContent = T.code;
@@ -1038,15 +1040,19 @@ function syncRead(){
 }
 function saveRead(p){
   RP = { ...READ_DEFAULT, ...p };
-  ls.set("sc:read", JSON.stringify(RP));
+  ls.set(T ? "sc:read:tutor" : "sc:read", JSON.stringify(RP));   // tutor keeps separate settings from a learner view on the same laptop
   applyRead(); syncRead();
 }
-$("readBtn").onclick = () => {
+function openRead(){
   loadReadFonts();                       // so the font previews show in their own fonts
   if (!$("rBg").children.length) buildRead();
   syncRead();
+  $("readNote").textContent = T ? "Saved on this computer only. Learners don't see your choices, and theirs don't affect yours."
+                                : "Saved on this device only. Your tutor doesn't see your choices.";
   const d = $("readDlg"); if (d.showModal) d.showModal(); else d.setAttribute("open", "");
-};
+}
+$("readBtn").onclick = openRead;
+$("readBtnT").onclick = openRead;
 $("readDlg").addEventListener("click", e => { if (e.target === $("readDlg")) $("readDlg").close(); });
 $("readForm").addEventListener("click", e => {
   const b = e.target.closest("button[data-preset],button[data-bg],button[data-font],button[data-size],button[data-sp]");

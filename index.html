@@ -236,6 +236,9 @@ dialog.qrDlg::backdrop{background:rgba(14,20,38,.75)}
 .aaBtn{width:42px;height:42px;flex:none;border-radius:50%;border:2px solid var(--gold);background:transparent;color:var(--gold);font-family:"Figtree",system-ui,sans-serif;font-size:15px;font-weight:800;letter-spacing:0;word-spacing:0}
 .aaBtn:hover{background:var(--gold);color:#182341}
 .aaBtn:focus-visible{outline-color:var(--gold)}
+.aaBtn.tutorAa{width:38px;height:38px;border-color:var(--ink);color:var(--ink)}
+.aaBtn.tutorAa:hover{background:var(--ink);color:var(--surface)}
+.aaBtn.tutorAa:focus-visible{outline-color:var(--ink)}
 .pinTop{padding:14px 14px 10px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line);flex:none}
 .lTranscript{flex:1.3 1 0;min-height:170px;display:flex;flex-direction:column;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
 .lTranscript .transcript .line{grid-template-columns:2.9rem minmax(0,1fr)}
@@ -366,6 +369,7 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
       <span class="capDot" id="capDot" hidden></span>
     </div>
     <div class="topR">
+      <button class="aaBtn tutorAa" id="readBtnT" type="button" aria-haspopup="dialog" aria-label="Reading options: colours, font, size and spacing" title="Reading options: colours, font, size and spacing">Aa</button>
       <label class="modeSw" title="Simple mode: one line of echo, summary points added for you, quiet caption recovery. Untick for the full console."><input type="checkbox" id="simpleSw"> Simple mode</label>
       <span id="sync">Connecting…</span>
       <button class="btn danger" id="endBtn">End session</button>
@@ -517,19 +521,20 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
     </div>
     <span class="note" id="lConn">Connecting…</span>
   </div>
-
-  <dialog class="readDlg" id="readDlg" aria-labelledby="readTitle">
-    <form method="dialog" class="readForm" id="readForm">
-      <header><h3 id="readTitle">Reading options</h3><button class="btn gold">Done</button></header>
-      <section><h4>Quick presets</h4><div class="optGrid" id="rPresets"></div></section>
-      <section><h4>Background</h4><div class="swatches" id="rBg"></div></section>
-      <section><h4>Font</h4><div class="optGrid" id="rFont"></div></section>
-      <section><h4>Text size</h4><div class="seg" id="rSize"></div></section>
-      <section><h4>Spacing</h4><div class="seg" id="rSp"></div></section>
-      <p class="note">Saved on this device only. Your tutor doesn't see your choices.</p>
-    </form>
-  </dialog>
 </div>
+
+<!-- reading options: shared by the learner and tutor views (saved per device) -->
+<dialog class="readDlg" id="readDlg" aria-labelledby="readTitle">
+  <form method="dialog" class="readForm" id="readForm">
+    <header><h3 id="readTitle">Reading options</h3><button class="btn gold">Done</button></header>
+    <section><h4>Quick presets</h4><div class="optGrid" id="rPresets"></div></section>
+    <section><h4>Background</h4><div class="swatches" id="rBg"></div></section>
+    <section><h4>Font</h4><div class="optGrid" id="rFont"></div></section>
+    <section><h4>Text size</h4><div class="seg" id="rSize"></div></section>
+    <section><h4>Spacing</h4><div class="seg" id="rSp"></div></section>
+    <p class="note" id="readNote">Saved on this device only. Your tutor doesn't see your choices.</p>
+  </form>
+</dialog>
 
 <dialog class="prepDlg" id="prepDlg" aria-labelledby="prepTitle">
   <form method="dialog" id="prepForm">

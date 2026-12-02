@@ -135,9 +135,10 @@ function joinPresence(code, key, role, onCount){
 const PREP_DRAFT = "sc:prep";
 const prepKey = () => T ? "sc:prep:" + T.code : PREP_DRAFT;
 function loadPrep(key){
-  try { const p = JSON.parse(ls.get(key) || "null"); if (p) return { terms: p.terms || "", checks: p.checks || "" }; } catch {}
-  return { terms: "", checks: "" };
+  try { const p = JSON.parse(ls.get(key) || "null"); if (p) return { terms: p.terms || "", checks: p.checks || "", summary: p.summary || "" }; } catch {}
+  return { terms: "", checks: "", summary: "" };
 }
+const parseSummary = txt => String(txt).split("\n").map(s => s.trim().replace(/^[-*•]\s*/, "")).filter(Boolean).map(s => s.slice(0,300));
 function parseTerms(txt){
   const terms = {}, bad = [];
   String(txt).split("\n").map(s => s.trim()).filter(Boolean).forEach(l => {
@@ -163,24 +164,33 @@ function parseChecks(txt){
   return { sets, errs };
 }
 function prepSummary(p){
-  const t = Object.keys(parseTerms(p.terms).terms).length, s = parseChecks(p.checks).sets, qn = s.reduce((n,x) => n + x.length, 0);
-  if (!t && !qn) return "";
-  return `${t} key ${t === 1 ? "term" : "terms"} · ${s.length} quick ${s.length === 1 ? "check" : "checks"} (${qn} ${qn === 1 ? "question" : "questions"})`;
+  const t = Object.keys(parseTerms(p.terms).terms).length, s = parseChecks(p.checks).sets, qn = s.reduce((n,x) => n + x.length, 0), sp = parseSummary(p.summary).length;
+  if (!t && !qn && !sp) return "";
+  return `${t} key ${t === 1 ? "term" : "terms"} · ${s.length} quick ${s.length === 1 ? "check" : "checks"} (${qn} ${qn === 1 ? "question" : "questions"})` + (sp ? ` · ${sp} summary ${sp === 1 ? "point" : "points"}` : "");
 }
 function openPrep(){
   const p = loadPrep(prepKey());
-  $("prepTerms").value = p.terms; $("prepChecks").value = p.checks; $("prepMsg").hidden = true;
+  $("prepTerms").value = p.terms; $("prepChecks").value = p.checks; $("prepSummary").value = p.summary; $("prepMsg").hidden = true;
   const d = $("prepDlg"); if (d.showModal) d.showModal(); else d.setAttribute("open", "");
 }
+/* demo: fill the boxes from the Week 8 example (terms, both example checks, its summary points) */
+$("prepWeek8").onclick = () => {
+  const S = window.SAMPLE; if (!S) return;
+  $("prepTerms").value = Object.entries(S.terms).map(([t,d]) => `${t}: ${d}`).join("\n");
+  $("prepChecks").value = S.checks.map(c => c.items.map(it => [it.q, ...it.o.map((o,k) => (k === it.a ? "* " : "- ") + o)].join("\n")).join("\n\n")).join("\n\n---\n\n");
+  $("prepSummary").value = Object.keys(S.checkpoints).sort((a,b) => a - b).map(k => S.checkpoints[k]).join("\n");
+  $("prepMsg").hidden = true;
+  toast("Filled with the Week 8 example. Check it over, then Save.");
+};
 $("prepSave").onclick = () => {
-  const p = { terms: $("prepTerms").value, checks: $("prepChecks").value };
+  const p = { terms: $("prepTerms").value, checks: $("prepChecks").value, summary: $("prepSummary").value };
   const tt = parseTerms(p.terms), cc = parseChecks(p.checks);
   const errs = [...tt.bad.map(l => `“${l.slice(0,50)}” needs a colon between the term and its meaning.`), ...cc.errs];
   if (errs.length){ $("prepMsg").textContent = errs.slice(0,4).join(" "); $("prepMsg").hidden = false; return; }
   ls.set(prepKey(), JSON.stringify(p));
   if (T) ls.set(PREP_DRAFT, JSON.stringify(p));     // keep a copy for the next session too
   $("prepDlg").close();
-  if (T) applyPrep(); else renderPrepLanding();
+  if (T) applyPrep(true); else renderPrepLanding();
   toast("Saved. " + (prepSummary(p) || "Nothing prepared."));
 };
 $("prepLanding").onclick = openPrep;
@@ -271,19 +281,27 @@ function startTutor(s){
       T.lastSeq = T.check ? T.check.seq : 0;
       if (T.check) sb.from("answers").select("*").eq("session_id", T.id).eq("check_seq", T.check.seq).then(({ data }) => { T.answers = data || []; renderTutorCheck(); });
     }
-    applyPrep();
+    applyPrep(true);
   });
-  applyPrep();
+  applyPrep(false);
 }
 
 /* load the prepared terms (merged into the session) and quick checks (kept on this computer) */
-function applyPrep(){
+function applyPrep(withSummary){
   const p = loadPrep(prepKey());
   Object.assign(T.terms, parseTerms(p.terms).terms);
+  // prepared summary points go in once each (only after the saved state has loaded, so a refresh can't lose or double them)
+  if (withSummary){
+    let done; try { done = new Set(JSON.parse(ls.get("sc:prepsum:" + T.code) || "[]")); } catch { done = new Set(); }
+    parseSummary(p.summary).forEach(s => { if (!done.has(s) && !T.summary.includes(s)){ T.summary.push(s); } done.add(s); });
+    ls.set("sc:prepsum:" + T.code, JSON.stringify([...done]));
+  }
   T.prepSets = parseChecks(p.checks).sets;
   try { T.prepUsed = new Set(JSON.parse(ls.get("sc:prepused:" + T.code) || "[]")); } catch { T.prepUsed = new Set(); }
   $("prepCount").textContent = prepSummary(p) ? "Loaded: " + prepSummary(p) : "Nothing prepared yet. Best done before you teach.";
-  renderTutor(); push();
+  renderTutor();
+  // never publish before the saved state has been read back, or a refresh would overwrite it with an empty session
+  if (withSummary) push();
 }
 function addAutoPoint(text){
   if (T.summary.includes(text)) return;

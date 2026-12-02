@@ -295,6 +295,9 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
   .panel{max-height:440px}
   .panel.feed{height:440px}
 }
+/* learner-only join page (?join with no code) */
+.landing.learnerOnly #tutorCard{display:none}
+.landing.learnerOnly .cards{grid-template-columns:minmax(0,440px)}
 /* "Asked to clarify" bubbles: bigger = more learners asked */
 .cloud{flex:none;max-height:132px;overflow-y:auto;background:var(--signal-soft);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .cloudHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:.85rem}
@@ -337,7 +340,7 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
 <main class="landing" id="landing" hidden>
   <header>
     <h1>Seminar Companion</h1>
-    <p>A live panel for hybrid sessions. Learners see what's being said, a running summary and quick checks, and can ask questions without interrupting. The tutor decides what reaches the room.</p>
+    <p id="landingIntro">A live panel for hybrid sessions. Learners see what's being said, a running summary and quick checks, and can ask questions without interrupting. The tutor decides what reaches the room.</p>
   </header>
   <div class="cards">
     <form class="card" id="joinForm">
@@ -348,7 +351,7 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
       <p class="msg" id="joinMsg" hidden></p>
       <p class="note">No sign-in. Questions can be anonymous. You can also scan the QR code your tutor shows.</p>
     </form>
-    <div class="card">
+    <div class="card" id="tutorCard">
       <h3>Start a session (tutor)</h3>
       <label for="titleIn">Session title</label>
       <input id="titleIn" maxlength="120" placeholder="e.g. Week 9 MA: Theories of change">

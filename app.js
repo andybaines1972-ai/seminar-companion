@@ -1108,6 +1108,12 @@ let saved = null;
 try { saved = tCode && JSON.parse(ls.get("sc:tutor:" + tCode) || "null"); } catch {}
 if (saved && sb) startTutor({ code: tCode, ...saved });
 else if (jCode){ show("landing"); $("codeIn").value = jCode; joinSession(jCode); }
+else if (params.has("join")){
+  // learner-only page (for a QR code shown before the session code is on screen): no "Start a session" card
+  show("landing"); $("landing").classList.add("learnerOnly");
+  $("landingIntro").textContent = "Your tutor will show a 6-character code in a moment. Type it below and press Join. No sign-in needed.";
+  $("codeIn").focus();
+}
 else {
   show("landing");
   if (tCode) landingMsg("startMsg", "This browser doesn't hold the tutor controls for " + tCode + ". Learners can still join with that code.");

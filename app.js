@@ -206,7 +206,7 @@ $("simpleSw").onchange = e => {
 };
 
 /* ---------- what the tutor reads out at the start ---------- */
-const SAY = "Quick note before we start: the live captions are made by your browser's speech service (Microsoft or Google), but this app doesn't record or keep any audio. You don't need to sign in, your questions can be anonymous, and the session is deleted automatically, normally within a day. If I save the session notes, anonymous questions stay anonymous.";
+const SAY = "Quick note before we start: the live captions are made by my browser's speech service (Microsoft or Google), but this app doesn't record or keep any audio. You don't need to sign in, your questions can be anonymous, and the session is deleted automatically, normally within a day. If I save the session notes, anonymous questions stay anonymous.";
 $("sayText").textContent = "“" + SAY + "”";
 
 /* =========================================================

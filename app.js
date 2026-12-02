@@ -48,12 +48,12 @@ function clarify(text, S){
   const score = l => (term && l[2].toLowerCase().includes(term) ? 5 : 0) + words.filter(w => l[2].toLowerCase().includes(w)).length;
   // highest score wins; on a tie prefer the later line (explanations usually follow the agenda mention)
   const best = said.map((l,i) => [score(l), l, i]).filter(x => x[0] > 0).sort((a,b) => b[0] - a[0] || b[2] - a[2])[0];
-  if (!best && !term) return { text: "That hasn't come up yet. I've sent it to your tutor instead.", quote: null, send: true };
+  if (!best && !term) return { text: "That hasn't come up yet. I've sent it to your tutor instead.", quote: null, send: true, term: null };
   const def = term && terms[term];
   // no meaning written yet: show where it came up and pass the question to the tutor as well
   return {
     text: def ? `In plain terms: ${def}` : "Here's where that came up. I've also asked your tutor to explain it.",
-    quote: best ? `${best[1][0]} · ${best[1][2]}` : null, send: !def
+    quote: best ? `${best[1][0]} · ${best[1][2]}` : null, send: !def, term: term || null
   };
 }
 
@@ -362,7 +362,10 @@ function tick(){
   const i = T.i, l = SRC.lines[i];
   addLine(l, SRC.terms);
   if (SRC.checkpoints[i]){ T.summary.push(SRC.checkpoints[i]); T.sumJump = true; }
-  if (T.pretend && T.src === "example") SRC.incoming.filter(q => q.at === i).forEach(q => insertQuestion(q.text, "Example learner", q.cluster));
+  if (T.pretend && T.src === "example"){
+    SRC.incoming.filter(q => q.at === i).forEach(q => insertQuestion(q.text, "Example learner", q.cluster));
+    (SRC.clarifies || []).filter(c => c[0] === i).forEach(c => insertQuestion(c[1], "clarify", CL));
+  }
   T.i++;
   renderTutor(); push();
 }
@@ -525,7 +528,32 @@ function setStatus(ids, status){
     .then(({ error }) => { if (error) toast("Couldn't update that question: " + error.message); });
 }
 const FB = "feedback";                          // feedback answers travel as question rows with this cluster
-const realQuestions = () => T.questions.filter(q => q.cluster !== FB);
+const CL = "clarify-log";                       // one row per Clarify tap: text = the term asked about
+const realQuestions = () => T.questions.filter(q => q.cluster !== FB && q.cluster !== CL);
+/* terms learners asked to clarify, most-asked first: [[term, count], …] */
+function clarifyCounts(){
+  const c = {};
+  T.questions.filter(q => q.cluster === CL).forEach(q => { const k = q.text.toLowerCase(); c[k] = (c[k] || 0) + 1; });
+  return Object.entries(c).sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+function renderCloud(){
+  const list = clarifyCounts(), box = $("cloud");
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const max = list[0][1];
+  T.cloudDone = T.cloudDone || new Set();
+  box.innerHTML = `<div class="cloudHead"><b>Asked to clarify</b><span class="note">Bigger = more learners. Click one to go over it with the room.</span></div><div class="bubbles">`
+    + list.slice(0, 12).map(([t, n]) => {
+        const size = (0.78 + 0.62 * (max > 1 ? (n - 1) / (max - 1) : 0)).toFixed(2);
+        return `<button type="button" class="bubble ${T.cloudDone.has(t) ? "done" : ""}" data-cloud="${esc(t)}" style="font-size:${size}rem" title="${n} ${n === 1 ? "learner" : "learners"} asked${T.terms[t] ? ": " + esc(T.terms[t]) : ""}">${esc(t)} <span class="n">${n}</span></button>`;
+      }).join("") + `</div>`;
+  box.querySelectorAll("[data-cloud]").forEach(b => b.onclick = () => {
+    const t = b.dataset.cloud, n = (list.find(x => x[0] === t) || [, 1])[1];
+    T.room = { text: `Let's go over “${t}”` + (T.terms[t] ? `: ${T.terms[t]}` : "."), n, cluster: t };
+    T.cloudDone.add(t); renderTutor(); push();
+    toast(`“${t}” is on learners' screens. Clear it from the side panel when you've covered it.`);
+  });
+}
 function feedbackRows(){
   return T.questions.filter(q => q.cluster === FB && T.fb && q.who === "fb" + T.fb.seq)
     .map(q => { try { return JSON.parse(q.text); } catch { return null; } }).filter(Boolean);
@@ -679,6 +707,7 @@ $("termForm").addEventListener("submit", e => {
 function renderQueue(){
   if (!T) return;
   renderFeedbackTutor();
+  renderCloud();
   const all = groups();
   const waiting = all.filter(g => g.status === "waiting").sort((a,b) => b.items.length - a.items.length);
   const handled = all.filter(g => g.status !== "waiting").slice(-6).reverse();
@@ -779,6 +808,8 @@ function usageStats(){
     ["Questions sent to the tutor", String(qs.length)],
     ["…sent anonymously", String(qs.filter(q => q.who === "Anonymous").length)],
     ["Question groups put to the room", String(groups().filter(g => g.status === "room").length)],
+    ["Clarify requests", String(clarifyCounts().reduce((n, x) => n + x[1], 0))],
+    ["Most asked to clarify", clarifyCounts().slice(0, 5).map(([t, n]) => `${t} (${n})`).join(", ") || "None"],
     ["Quick-check questions released", String(checks.reduce((n, c) => n + c.items.length, 0))],
     ["Quick-check answers", answered ? `${answered} (${Math.round(100 * correct / answered)}% correct)` : "0"],
     ["Points in the summary", String(T.summary.length)],
@@ -982,6 +1013,9 @@ $("clarifyBtn").onclick = async () => {
   const t = $("askText").value.trim(); if (!t) return;
   const r = clarify(t, L.S);
   if (r.send) await learnerSend(t);
+  // log the term (only the term, no name) so the tutor sees which ideas most people needed clarifying
+  const topic = r.term || clusterOf(t, L.S.terms);
+  if (topic && topic !== "general") insertQuestion(topic, "clarify", CL);
   L.replies.unshift({ ask: t, ...r }); $("askText").value = ""; renderLearner(); $("replies").scrollIntoView({ block: "nearest" });
 };
 $("askBtn").onclick = async () => {

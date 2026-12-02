@@ -63,6 +63,9 @@ window.SAMPLE = {
     {at:21, who:"Online learner", text:"Is Salmon's model only for online courses?", cluster:"salmon's five-stage model"},
     {at:22, who:"Online learner", text:"Where exactly is the planning template on Canvas?", cluster:"planning template"}
   ],
+  /* pretend learners tapping Clarify: line index → term (fills the "Asked to clarify" bubbles in the example) */
+  clarifies: [[4,"deschooling"],[5,"deschooling"],[7,"deschooling"],[9,"open educational resources"],[12,"distributed learning"],[13,"distributed learning"],
+              [14,"distributed learning"],[15,"distributed learning"],[16,"intervention"],[20,"samr"],[21,"theories of change"],[22,"theories of change"],[23,"salmon's five-stage model"]],
   checks: [
     {upTo:12, items:[
       {q:"According to Illich, school teaches us to confuse teaching with…", o:["Assessment","Learning","Discipline","Technology"], a:1},

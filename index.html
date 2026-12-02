@@ -295,6 +295,14 @@ dialog.readDlg::backdrop{background:rgba(14,20,38,.55)}
   .panel{max-height:440px}
   .panel.feed{height:440px}
 }
+/* "Asked to clarify" bubbles: bigger = more learners asked */
+.cloud{flex:none;max-height:132px;overflow-y:auto;background:var(--signal-soft);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.cloudHead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:.85rem}
+.bubbles{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bubble{border:1px solid var(--signal);background:var(--surface);color:var(--ink);border-radius:999px;padding:.2em .75em;font-weight:700;line-height:1.25;cursor:pointer}
+.bubble:hover{background:var(--signal);color:var(--signal-ink)}
+.bubble .n{font-size:.72em;opacity:.7;font-weight:800}
+.bubble.done{opacity:.5;border-style:dashed}
 /* Simple mode: the tutor sees one line of echo, not the full transcript */
 .modeSw{display:inline-flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600;cursor:pointer}
 .modeSw input{width:18px;height:18px;accent-color:var(--signal)}
@@ -407,6 +415,7 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
       </div>
       <div class="panel">
         <div class="paneLabel"><h3>Question queue</h3><span id="qCount">0 waiting</span></div>
+        <div class="cloud" id="cloud" hidden></div>
         <div class="queue" id="queue"></div>
       </div>
       <div class="panel checkP">

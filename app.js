@@ -567,7 +567,7 @@ function renderTutor(){
   $("pauseBtn").classList.toggle("paused", !capsOn);
   $("capDot").hidden = !(T.micOn && T.src === "mic");
   $("capDot").textContent = T.hold ? "Aside: nothing is captioned. Say \"captions on\" to carry on." : "Say \"captions off\" for an aside";
-  $("sayThis").hidden = T.status !== "ready" || !!ls.get("sc:said:" + T.code);
+  $("sayThis").hidden = T.status === "ended" || !!ls.get("sc:said:" + T.code);   // stays up (mic on too) until Done
   $("micBtn").textContent = T.micOn ? "Stop microphone" : "Use my microphone";
   $("micBtn").classList.toggle("primary", !T.micOn);
   $("exampleBtn").textContent = T.src === "example" && SRC ? (T.timer ? "Pause example" : (T.i >= SRC.lines.length ? "Replay example" : "Resume example")) : "Play Week 8 example";

@@ -329,6 +329,8 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
 .prepDlg label{font-weight:700;font-size:.88rem;margin-top:6px}
 .prepDlg textarea{font-size:.88rem;min-height:110px}
 .prepDlg #prepChecks{min-height:170px}
+.prepDlg .actions{position:sticky;bottom:0;background:var(--surface);padding:10px 0 4px;margin-bottom:-4px;box-shadow:0 -8px 12px -10px rgba(14,20,38,.35)}
+.prepHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
 .prepCount{font-size:.8rem;color:var(--muted)}
 @media (max-width:760px){.tutor{grid-template-columns:minmax(0,1fr)}.panel.feed{grid-row:auto}}
 @media (max-width:600px){.learner{border-radius:14px}}
@@ -551,8 +553,8 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
 
 <dialog class="prepDlg" id="prepDlg" aria-labelledby="prepTitle">
   <form method="dialog" id="prepForm">
-    <h3 id="prepTitle">Prepare before the session</h3>
-    <p class="note">Type these before you teach, so you don't have to type anything while you're speaking. They're saved on this computer.</p>
+    <div class="prepHead"><h3 id="prepTitle">Prepare before the session</h3><button class="btn gold" type="button" id="prepWeek8">Fill with Week 8 example</button></div>
+    <p class="note">Type these before you teach, so you don't have to type anything while you're speaking. They're saved on this computer. For a demo, Fill with Week 8 example loads a full set: then click Save at the bottom.</p>
     <label for="prepTerms">Key terms: one per line, the term, a colon, then what it means in plain words</label>
     <textarea id="prepTerms" spellcheck="true" placeholder="distributed learning: learning spread across people, tools and places, not only the classroom&#10;theory of change: a step-by-step account of how your actions should lead to the outcome you want"></textarea>
     <label for="prepChecks">Quick checks</label>
@@ -561,7 +563,7 @@ dialog.prepDlg::backdrop{background:rgba(14,20,38,.55)}
     <label for="prepSummary">Summary points to show from the start (optional): one per line, e.g. tonight's plan or a recap of last week</label>
     <textarea id="prepSummary" spellcheck="true" placeholder="Tonight: what is open, what is distributed learning, and how do we evaluate change?&#10;Recap: last week we looked at digital literacies."></textarea>
     <p class="msg" id="prepMsg" hidden></p>
-    <div class="actions"><button class="btn primary" type="button" id="prepSave">Save</button><button class="btn" value="cancel">Cancel</button><button class="btn" type="button" id="prepWeek8" style="margin-left:auto">Fill with Week 8 example</button></div>
+    <div class="actions"><button class="btn primary" type="button" id="prepSave">Save</button><button class="btn" value="cancel">Cancel</button></div>
   </form>
 </dialog>
 
